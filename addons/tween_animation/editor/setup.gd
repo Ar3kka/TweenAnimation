@@ -680,13 +680,15 @@ func set_content_mode(value: int) -> void:
 
 
 func set_node(node: Node) -> void:
+	if node == _selected_node:
+		return
 	_selected_node = node
 	if content_mode == 2 and is_instance_valid(node):
 		selected_mode = 2 if node is Control else (1 if node is Node3D else 0)
 	if is_instance_valid(code_practice):
 		code_practice.set_node(node)
 	if content_mode == 2 and is_instance_valid(details) and details.visible:
-		_render_step()
+		progress.text = MODES[selected_mode] + " GUIDE · STEP %d OF %d" % [step_index + 1, steps.size()]
 
 
 func _source_lessons() -> Array[Dictionary]:

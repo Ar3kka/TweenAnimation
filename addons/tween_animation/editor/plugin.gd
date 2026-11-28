@@ -1,6 +1,7 @@
 @tool
 extends EditorPlugin
 
+var _selection_timer: Timer
 var frame: MarginContainer
 var tabs: TabContainer
 var code_timeline
@@ -18,7 +19,12 @@ func _enter_tree() -> void:
 		header_logo = addon_icon
 	_build_ui()
 	get_editor_interface().get_editor_main_screen().add_child(frame)
-	set_process(true)
+	_selection_timer = Timer.new()
+	_selection_timer.one_shot = true
+	_selection_timer.wait_time = 0.08
+	_selection_timer.timeout.connect(_apply_selection)
+	add_child(_selection_timer)
+	set_process(false)
 	_make_visible(false)
 	get_editor_interface().get_selection().selection_changed.connect(_selection_changed)
 	_selection_changed()
@@ -28,6 +34,8 @@ func _exit_tree() -> void:
 	var selection := get_editor_interface().get_selection()
 	if selection.selection_changed.is_connected(_selection_changed):
 		selection.selection_changed.disconnect(_selection_changed)
+	if is_instance_valid(_selection_timer):
+		_selection_timer.queue_free()
 	if is_instance_valid(frame):
 		frame.queue_free()
 
@@ -48,11 +56,10 @@ func _make_visible(visible: bool) -> void:
 	if is_instance_valid(frame):
 		frame.visible = visible
 		if visible:
-			_selection_changed()
-
-
-func _process(_delta: float) -> void:
-	pass
+			code_timeline.request_refresh()
+			_apply_selection()
+		elif is_instance_valid(_selection_timer):
+			_selection_timer.stop()
 
 
 func _build_ui() -> void:
@@ -107,8 +114,8 @@ func _start_setup(mode: String) -> void:
 func _open_timeline() -> void:
 	tabs.current_tab = 1
 	_sync_navigation_buttons(1)
-	_selection_changed()
-	code_timeline.rescan()
+	code_timeline.request_refresh()
+	_apply_selection()
 
 
 func open_tween_documentation(api: String, helper: bool) -> void:
@@ -129,14 +136,27 @@ func _open_visual_workspace(add_tween: bool) -> void:
 
 
 func _selection_changed() -> void:
-	if not is_instance_valid(code_timeline):
+	# Selection signals still arrive while editing 2D/3D or running the game.
+	# Do no scene/source work until our main screen is actually visible.
+	if not is_instance_valid(frame) or not frame.is_visible_in_tree():
 		return
+	if is_instance_valid(_selection_timer):
+		_selection_timer.start()
+
+
+func _apply_selection() -> void:
+	if not is_instance_valid(code_timeline) or not is_instance_valid(frame) or not frame.is_visible_in_tree():
+		return
+	if is_instance_valid(_selection_timer):
+		_selection_timer.stop()
 	var nodes := get_editor_interface().get_selection().get_selected_nodes()
 	var selected: Node = nodes[0] if not nodes.is_empty() else null
-	code_timeline.set_node(selected)
+	code_timeline.set_node(selected, false)
+	code_timeline.refresh_if_needed()
 	if is_instance_valid(tabs) and tabs.get_tab_count() > 0:
-		tabs.get_child(0).call("set_node", selected)
-		if tabs.get_tab_count() > 2:
+		if tabs.current_tab == 0:
+			tabs.get_child(0).call("set_node", selected)
+		elif tabs.current_tab == 2:
 			tabs.get_child(2).call("set_node", selected)
 
 
@@ -239,6 +259,7 @@ func _select_page(index: int) -> void:
 
 
 func _sync_navigation_buttons(index: int) -> void:
+	_apply_selection.call_deferred()
 	for item in navigation_buttons.size():
 		navigation_buttons[item].set_pressed_no_signal(item == index)
 

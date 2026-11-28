@@ -26,7 +26,7 @@ func set_node(node: Node) -> void:
 		creator = null
 	_draft_node = null
 	if is_instance_valid(workspace):
-		workspace.set_node(node)
+		workspace.set_node(node, false)
 	if is_instance_valid(stage):
 		configure(target_mode, step)
 
@@ -37,6 +37,10 @@ func _text(value: String) -> void:
 	stage.add_child(label)
 
 func configure(mode: int, phase: int) -> void:
+	if not is_visible_in_tree() and is_inside_tree():
+		target_mode = mode
+		step = phase
+		return
 	target_mode = mode
 	step = phase
 	for child in stage.get_children():

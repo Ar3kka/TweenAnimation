@@ -3,7 +3,34 @@ extends RefCounted
 ## A non-executing source index. Offsets always refer to the original text.
 ## Unsupported control flow remains visible to the semantic analyzer as uncertain.
 
+# Cache syntax only: never retain Nodes or target-dependent analysis results.
+# Content keys invalidate immediately on edits, including unsaved text.
+const CACHE_LIMIT := 8
+const CACHE_CHAR_LIMIT := 1000000
+static var _syntax_cache: Dictionary = {}
+static var _cached_chars := 0
+
+static func clear_cache() -> void:
+	_syntax_cache.clear()
+	_cached_chars = 0
+
+static func _syntax(source: String, provided_mask: String = "") -> Dictionary:
+	if _syntax_cache.has(source):
+		return _syntax_cache[source]
+	var entry := {"masked": _mask_source(source) if provided_mask.is_empty() else provided_mask, "methods": {}, "statements": {}, "calls": {}}
+	if source.length() <= CACHE_CHAR_LIMIT:
+		while not _syntax_cache.is_empty() and (_syntax_cache.size() >= CACHE_LIMIT or _cached_chars + source.length() > CACHE_CHAR_LIMIT):
+			var oldest: String = _syntax_cache.keys()[0]
+			_cached_chars -= oldest.length()
+			_syntax_cache.erase(oldest)
+		_syntax_cache[source] = entry
+		_cached_chars += source.length()
+	return entry
+
 static func mask(source: String) -> String:
+	return _syntax(source).masked
+
+static func _mask_source(source: String) -> String:
 	var result := ""
 	var index := 0
 	while index < source.length():
@@ -87,9 +114,14 @@ static func arguments(source: String, masked: String, start: int, end: int) -> A
 	return result
 
 
-static func methods(source: String, language: String) -> Array[Dictionary]:
+static func methods(source: String, language: String, masked: String = "") -> Array[Dictionary]:
+	var syntax := _syntax(source, masked)
+	if not syntax.methods.has(language):
+		syntax.methods[language] = _parse_methods(source, language, syntax.masked if masked.is_empty() else masked)
+	return syntax.methods[language].duplicate(true)
+
+static func _parse_methods(source: String, language: String, masked: String) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	var masked := mask(source)
 	var regex := RegEx.new()
 	regex.compile("(?m)^[ \\t]*(?:static[ \\t]+)?func[ \\t]+([A-Za-z_]\\w*)[ \\t]*\\(" if language == "gd" else "(?m)^[ \\t]*(?:(?:public|private|protected|internal|static|async|override|virtual|sealed|partial|new)[ \\t]+)*(?:[A-Za-z_][\\w.<>?,\\[\\]]*)[ \\t]+([A-Za-z_]\\w*)[ \\t]*\\(")
 	for found in regex.search_all(masked):
@@ -142,8 +174,14 @@ static func methods(source: String, language: String) -> Array[Dictionary]:
 	return result
 
 
-static func statements(source: String, method: Dictionary) -> Array[Dictionary]:
-	var masked := mask(source)
+static func statements(source: String, method: Dictionary, masked: String = "") -> Array[Dictionary]:
+	var syntax := _syntax(source, masked)
+	var key := str(method.body) + ":" + str(method.end) + ":" + str(method.language)
+	if not syntax.statements.has(key):
+		syntax.statements[key] = _parse_statements(source, method, syntax.masked if masked.is_empty() else masked)
+	return syntax.statements[key].duplicate(true)
+
+static func _parse_statements(source: String, method: Dictionary, masked: String) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	var depth := 0
 	var scope := 0
@@ -178,8 +216,14 @@ static func statements(source: String, method: Dictionary) -> Array[Dictionary]:
 	return result
 
 
-static func calls(source: String, statement: Dictionary) -> Array[Dictionary]:
-	var masked := mask(source)
+static func calls(source: String, statement: Dictionary, masked: String = "") -> Array[Dictionary]:
+	var syntax := _syntax(source, masked)
+	var key := str(statement.start) + ":" + str(statement.end)
+	if not syntax.calls.has(key):
+		syntax.calls[key] = _parse_calls(source, statement, syntax.masked if masked.is_empty() else masked)
+	return syntax.calls[key].duplicate(true)
+
+static func _parse_calls(source: String, statement: Dictionary, masked: String) -> Array[Dictionary]:
 	var regex := RegEx.new()
 	regex.compile("\\b([A-Za-z_]\\w*)[ \\t\\r\\n]*\\(")
 	var result: Array[Dictionary] = []

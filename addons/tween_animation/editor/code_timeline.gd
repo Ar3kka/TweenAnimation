@@ -43,6 +43,7 @@ var _source_save: Button
 var _source_origin: Button
 var _source_discard: Button
 var _busy := false
+var _scan_pending := true
 var _last_write_ok := false
 var _span := 1.0
 var _new_placement
@@ -221,16 +222,29 @@ func set_content_mode(value: int) -> void:
 		inspector_scroll.visible = true
 
 
-func set_node(node: Node) -> void:
+func set_node(node: Node, scan: bool = true) -> void:
 	if node == selected_node and is_instance_valid(node):
 		return
 	selected_node = node
-	rescan()
+	_scan_pending = true
+	if scan:
+		rescan()
+
+
+func refresh_if_needed() -> void:
+	if _scan_pending and is_visible_in_tree():
+		rescan()
+
+
+func request_refresh() -> void:
+	_scan_pending = true
+	refresh_if_needed.call_deferred()
 
 
 func rescan() -> void:
 	if _busy:
 		return
+	_scan_pending = false
 	documents.clear()
 	operations.clear()
 	_operation = {}
@@ -252,6 +266,7 @@ func rescan() -> void:
 	for child in root.find_children("*", "Node", true, false):
 		owners.append(child)
 	var seen := {}
+	var sources := {}
 	for owner in owners:
 		var script: Script = owner.get_script()
 		while script != null:
@@ -260,7 +275,10 @@ func rescan() -> void:
 			if seen.has(identity):
 				break
 			seen[identity] = true
-			var source := FileAccess.get_file_as_string(path) if "::" not in path and FileAccess.file_exists(path) else script.get_source_code()
+			var source_key := path if not path.is_empty() else str(script.get_instance_id())
+			if not sources.has(source_key):
+				sources[source_key] = FileAccess.get_file_as_string(path) if "::" not in path and FileAccess.file_exists(path) else script.get_source_code()
+			var source: String = sources[source_key]
 			if not source.is_empty():
 				var document := MODEL.analyze(source, path, owner, selected_node)
 				document.script = script

@@ -3,9 +3,18 @@ extends Control
 ## A schematic illustration only; never changes the user's scene.
 
 var mode := 0
-var step := 0
+var step := 0:
+	set(value):
+		step = value
+		set_process(is_visible_in_tree() and step > 0)
+		queue_redraw()
 var elapsed := 0.0
 var caption := "READ  →  TRY  →  CONTINUE"
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED or what == NOTIFICATION_ENTER_TREE:
+		set_process(is_visible_in_tree() and step > 0)
 
 
 func _process(delta: float) -> void:

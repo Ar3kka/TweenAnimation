@@ -9,6 +9,16 @@ const NATIVE := {"tween_property": ["target", "property", "value", "duration"], 
 static var helper_methods: Dictionary = {}
 
 
+static var _patterns: Dictionary = {}
+
+static func _regex(pattern: String) -> RegEx:
+	if not _patterns.has(pattern):
+		var compiled := RegEx.new()
+		compiled.compile(pattern)
+		_patterns[pattern] = compiled
+	return _patterns[pattern]
+
+
 static func schemas() -> Dictionary:
 	if helper_methods.is_empty():
 		var runtime: Script = preload("res://addons/tween_animation/src/tweenimator.gd")
@@ -38,8 +48,7 @@ static func text_literal(text: String) -> Variant:
 
 static func literal(text: String, sample: Variant = null) -> Dictionary:
 	var value := text.strip_edges().trim_prefix("new ").replace("Godot.", "")
-	var suffix := RegEx.new()
-	suffix.compile("(?<=[0-9])[fFdDmM]\\b")
+	var suffix := _regex("(?<=[0-9])[fFdDmM]\\b")
 	value = suffix.sub(value, "", true)
 	var constants := {"Vector2.ZERO": Vector2.ZERO, "Vector2.Zero": Vector2.ZERO, "Vector2.ONE": Vector2.ONE, "Vector2.One": Vector2.ONE, "Vector3.ZERO": Vector3.ZERO, "Vector3.Zero": Vector3.ZERO, "Vector3.ONE": Vector3.ONE, "Vector3.One": Vector3.ONE, "PI": PI, "Mathf.Pi": PI, "true": true, "false": false}
 	if constants.has(value):
@@ -64,8 +73,7 @@ static func target(expression: String, owner: Node, bindings: Dictionary, depth:
 	if depth > 8 or not is_instance_valid(owner):
 		return result
 	var text := expression.strip_edges()
-	var cast := RegEx.new()
-	cast.compile("\\s+as\\s+\\w+$|^\\(\\w+\\)\\s*")
+	var cast := _regex("\\s+as\\s+\\w+$|^\\(\\w+\\)\\s*")
 	text = cast.sub(text, "", true)
 	if text in ["self", "this"]:
 		return {"node": owner, "object": owner, "prefix": ""}
@@ -77,8 +85,7 @@ static func target(expression: String, owner: Node, bindings: Dictionary, depth:
 	elif text.begins_with("%"):
 		path = text
 	else:
-		var get_node := RegEx.new()
-		get_node.compile("^(?:(?:self|this)\\.)?(?:get_node|get_node_or_null|GetNode|GetNodeOrNull)(?:<[^>]+>)?\\((.*)\\)$")
+		var get_node := _regex("^(?:(?:self|this)\\.)?(?:get_node|get_node_or_null|GetNode|GetNodeOrNull)(?:<[^>]+>)?\\((.*)\\)$")
 		var found := get_node.search(text)
 		if found:
 			path = text_literal(found.get_string(1))
@@ -98,22 +105,20 @@ static func target(expression: String, owner: Node, bindings: Dictionary, depth:
 
 static func _bindings(source: String) -> Dictionary:
 	var result := {}
-	var pattern := RegEx.new()
-	pattern.compile("(?m)^[ \\t]*(?:(?:@onready|@export|private|public|protected|readonly|static)[ \\t]+)*(?:var|[A-Za-z_][\\w<>.?]*)[ \\t]+([A-Za-z_]\\w*)[^=\\n]*=(?!=)[ \\t]*(.+)$")
+	var pattern := _regex("(?m)^[ \\t]*(?:(?:@onready|@export|private|public|protected|readonly|static)[ \\t]+)*(?:var|[A-Za-z_][\\w<>.?]*)[ \\t]+([A-Za-z_]\\w*)[^=\\n]*=(?!=)[ \\t]*(.+)$")
 	for found in pattern.search_all(source):
 		result[found.get_string(1)] = found.get_string(2).strip_edges().trim_suffix(";")
-	var arrows := RegEx.new()
-	arrows.compile("(?m)^[ \\t]*(?:private|public|protected)[ \\t]+[^\\n=]+[ \\t]+([A-Za-z_]\\w*)[ \\t]*=>[ \\t]*(.+);")
+	var arrows := _regex("(?m)^[ \\t]*(?:private|public|protected)[ \\t]+[^\\n=]+[ \\t]+([A-Za-z_]\\w*)[ \\t]*=>[ \\t]*(.+);")
 	for found in arrows.search_all(source):
 		result[found.get_string(1)] = found.get_string(2)
 	return result
 
 
 static func _number(args: Array, index: int, fallback: float) -> Variant:
-	if index >= args.size():
+	if index < 0 or index >= args.size():
 		return fallback
 	var parsed := literal(str(args[index].text), 0.0)
-	return parsed.value if parsed.ok and is_finite(float(parsed.value)) and float(parsed.value) >= 0 else null
+	return parsed.value if parsed.ok and (parsed.value is float or parsed.value is int) and is_finite(float(parsed.value)) and float(parsed.value) >= 0 else null
 
 
 static func _root_receiver(receiver: String) -> String:
@@ -123,8 +128,7 @@ static func _root_receiver(receiver: String) -> String:
 static func _handle_kind(expression: String, bindings: Dictionary) -> String:
 	if "create_tween" in expression.to_snake_case():
 		return "created"
-	var pattern := RegEx.new()
-	pattern.compile("^([A-Za-z_]\\w*)\\.([A-Za-z_]\\w*)\\(")
+	var pattern := _regex("^([A-Za-z_]\\w*)\\.([A-Za-z_]\\w*)\\(")
 	var found := pattern.search(expression.strip_edges())
 	if found:
 		var manager: String = str(bindings.get(found.get_string(1), ""))
@@ -149,7 +153,9 @@ static func _blank(text: String) -> String:
 
 static func analyze(source: String, path: String, owner: Node, selected: Node) -> Dictionary:
 	var lang := language(path)
-	var methods := SYNTAX.methods(source, lang)
+	var masked := SYNTAX.mask(source)
+	var source_hash := source.sha256_text()
+	var methods := SYNTAX.methods(source, lang, masked)
 	var operations: Array[Dictionary] = []
 	var class_source := source
 	for index in range(methods.size() - 1, -1, -1):
@@ -159,17 +165,16 @@ static func analyze(source: String, path: String, owner: Node, selected: Node) -
 	for method in methods:
 		method.path = path
 		method.owner = owner
-		method.hash = source.sha256_text()
-		method.statements = SYNTAX.statements(source, method)
+		method.hash = source_hash
+		method.statements = SYNTAX.statements(source, method, masked)
 		var bindings := global_bindings.duplicate()
 		var groups := {}
 		var clock: Variant = 0.0
 		for statement in method.statements:
 			# Local definitions shadow class fields; source expressions remain unevaluated.
 			bindings.merge(_bindings(str(statement.text)), true)
-			var calls := SYNTAX.calls(source, statement)
-			var assignment := RegEx.new()
-			assignment.compile("(?:var|Tween)[ \\t]+([A-Za-z_]\\w*)[^=]*=")
+			var calls := SYNTAX.calls(source, statement, masked)
+			var assignment := _regex("(?:var|Tween)[ \\t]+([A-Za-z_]\\w*)[^=]*=")
 			var assigned := assignment.search(str(statement.text))
 			for call in calls:
 				var api: String = call.api
@@ -270,8 +275,7 @@ static func analyze(source: String, path: String, owner: Node, selected: Node) -
 						groups[assigned.get_string(1)] = state
 				if "await " in str(statement.text):
 					clock = finish
-			var await_pattern := RegEx.new()
-			await_pattern.compile("await[ \\t]+([A-Za-z_]\\w*)\\.finished|await[ \\t]+ToSignal\\([ \\t]*([A-Za-z_]\\w*)")
+			var await_pattern := _regex("await[ \\t]+([A-Za-z_]\\w*)\\.finished|await[ \\t]+ToSignal\\([ \\t]*([A-Za-z_]\\w*)")
 			var awaited := await_pattern.search(str(statement.text))
 			if awaited:
 				var handle := awaited.get_string(1) if not awaited.get_string(1).is_empty() else awaited.get_string(2)
@@ -293,7 +297,7 @@ static func analyze(source: String, path: String, owner: Node, selected: Node) -
 		if operation.target == null and operation.api in ["tween_interval", "tween_callback", "tween_method", "tween_subtween", "tween_await"]:
 			operation.related_sequence = operations.any(func(other): return other.method.id == operation.method.id and other.sequence == operation.sequence and other.relevant)
 			operation.potential = operation.potential or operation.related_sequence
-	return {"path": path, "hash": source.sha256_text(), "source": source, "language": lang, "methods": methods, "operations": operations}
+	return {"path": path, "hash": source_hash, "source": source, "language": lang, "methods": methods, "operations": operations}
 
 
 static func _helper_property(api: String, fallback: Variant) -> Variant:

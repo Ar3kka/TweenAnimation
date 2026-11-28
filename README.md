@@ -249,3 +249,28 @@ A Tween reference works as before. StringName inputs are resolved in the receivi
 Tweenimator's dictionary. Missing/finished/killed names, null, plain Strings and
 unrelated types return null and report a validation error. Use `&"intro"`, not
 `"intro"`, for a named lookup. C# uses `new StringName("intro")` through `Call()`.
+
+
+### Editor performance
+
+Scene selection is coalesced over 80 ms. Source scanning runs when the Timeline
+is visible or an explicit editing action requests it; hidden addon tabs do not
+scan on each Scene tree selection. Script text is read once per scene scan,
+including when multiple nodes share a script. Inactive and static tutorial
+illustrations stop processing.
+
+The source index caches only syntax, keyed by exact source contents. Up to eight
+scripts / one million source characters are retained, with owner-dependent data
+resolved afresh. Unsaved edits invalidate syntax immediately and nodes are never
+retained by the syntax cache. Numeric runtime expressions remain unknown timing
+instead of triggering invalid conversions.
+
+A headless Godot 4.7.2 benchmark of SIN NOMBRE GAME's 89 script files measured
+22,526 ms before versus 348 ms after optimization, discovering the same 85
+operations. This measures source analysis in an isolated project; editor frame
+rate depends on the scene, other plugins and hardware. The comparison applies
+the same numeric safety guard to the baseline to isolate analysis speed.
+
+Reproduce parser comparisons with `tests/compare_performance.ps1 -Godot <exe>
+-ProjectScripts <scripts-directory>`. The tool reads script text and runs in a
+temporary project; it does not open or modify the game project.

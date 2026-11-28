@@ -8,6 +8,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $repository 'addons') -Destination $checkDirectory -Recurse
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'source_timeline.gd') -Destination (Join-Path $checkDirectory 'check.gd')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'on_tween_invalid.gd') -Destination (Join-Path $checkDirectory 'invalid_check.gd')
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'performance_probe.gd') -Destination (Join-Path $checkDirectory 'performance_probe.gd')
     $project = Join-Path $checkDirectory 'project.godot'
     @'
 [application]
@@ -28,6 +29,10 @@ renderer/rendering_method="gl_compatibility"
     $expected = @($output | Select-String '^ERROR: on_tween\(\):')
     if ($LASTEXITCODE -ne 0 -or $unexpected -or $expected.Count -ne 5 -or -not ($output | Select-String 'ON_TWEEN_INVALID_FAILURES=0')) { throw ($output -join "`n") }
     Write-Output 'ON_TWEEN_INVALID_FAILURES=0 (5 expected validation errors confirmed)'
+
+    $output = & $Godot --headless --path $checkDirectory --script res://performance_probe.gd 2>&1
+    $output | Write-Output
+    if ($LASTEXITCODE -ne 0 -or ($output | Select-String 'SCRIPT ERROR|^ERROR:')) { throw 'Analysis benchmark failed.' }
 
 }
 finally {
