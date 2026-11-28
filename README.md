@@ -221,3 +221,18 @@ When a method already contains a recognized live-looking Tween, the proposed
 placement follows its last call and Join is selected. You can change either
 placement or sequence before saving. Runtime-only target/lifetime decisions still
 need to be checked by running the scene.
+
+
+### Rename a Tween
+
+Edit the name in the selected Tween's details, then press the rename icon or Enter.
+For a stored Tween, recognized literal-key accesses on that same Tweenimator in
+this script are updated together: store/create, lookup, pause/resume, stop/release,
+and direct `tweens[key]` access. A local manager stays scoped to its own method.
+A local Tween variable is renamed throughout its method, preserving comments,
+string contents, and property names. Existing keys and identifiers are rejected.
+
+These edits use the source conflict checks and Undo/Redo. Dynamic keys, aliases,
+member-variable refactors and references from other scripts require a wider code
+review; they cannot be inferred reliably by this editor. New stored Tweens are
+also checked for literal-key collisions before their code is generated.

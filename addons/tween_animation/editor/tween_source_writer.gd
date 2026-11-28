@@ -230,6 +230,9 @@ static func insert_property(source: String, method: Dictionary, anchor: Dictiona
 		var tween_name := str(manager.get("name", "")).strip_edges()
 		if tween_name.is_empty():
 			return {"ok": false, "error": "Give this Tween a name for its Tweenimator registry."}
+		if not instance.is_empty() and manager.get("store", true):
+			if _key_sites(source, instance, method).any(func(site): return site.key == tween_name):
+				return {"ok": false, "error": "Tween name '" + tween_name + "' is already used in " + instance + ". Choose a unique name."}
 		var manager_declaration := ""
 		if instance.is_empty():
 			instance = "tweenimator"
@@ -334,6 +337,112 @@ static func move_statement(source: String, operation: Dictionary, method: Dictio
 
 
 ## Selected statement plus the receiver/manager declarations that support it.
+static func _registry_methods(source: String, manager: String, selected_method: Dictionary) -> Array[Dictionary]:
+	var local := MODEL._bindings(source.substr(selected_method.body, selected_method.end - selected_method.body)).has(manager)
+	var result: Array[Dictionary] = []
+	for method in SYNTAX.methods(source, str(selected_method.language)):
+		if local and method.id != selected_method.id:
+			continue
+		if not local and method.id != selected_method.id and MODEL._bindings(source.substr(method.body, method.end - method.body)).has(manager):
+			continue
+		method.statements = SYNTAX.statements(source, method)
+		result.append(method)
+	return result
+
+
+static func _registry_key(text: String) -> Variant:
+	var value := text.strip_edges()
+	if value.begins_with("new StringName(") or value.begins_with("new Godot.StringName("):
+		value = value.substr(value.find("(") + 1).trim_suffix(")")
+	return MODEL.text_literal(value)
+
+
+static func _key_sites(source: String, manager: String, method: Dictionary) -> Array[Dictionary]:
+	var sites: Array[Dictionary] = []
+	var masked := SYNTAX.mask(source)
+	for scope in _registry_methods(source, manager, method):
+		for statement in scope.statements:
+			for call in SYNTAX.calls(source, statement):
+				if str(call.receiver) not in [manager, "self." + manager, "this." + manager]:
+					continue
+				var api := str(call.api)
+				var index := 0
+				if api == "call" and not call.args.is_empty():
+					api = str(MODEL.text_literal(str(call.args[0].text)))
+					index = 1
+				if api not in ["store", "create", "get_tween", "has_tween", "pause", "resume", "stop_named", "release"] or call.args.size() <= index:
+					continue
+				var arg: Dictionary = call.args[index]
+				var key: Variant = _registry_key(str(arg.text))
+				if key is String:
+					sites.append({"key": key, "start": arg.start, "end": arg.end, "api": api, "statement": statement.start})
+		var pattern := RegEx.new()
+		pattern.compile("\\b" + manager + "[ \t]*\\.[ \t]*tweens[ \t]*\\[")
+		for found in pattern.search_all(masked.substr(scope.body, scope.end - scope.body)):
+			var opening: int = scope.body + found.get_end() - 1
+			var closing := SYNTAX.matching(masked, opening)
+			if closing < 0:
+				continue
+			var key: Variant = _registry_key(source.substr(opening + 1, closing - opening - 1))
+			if key is String:
+				sites.append({"key": key, "start": opening + 1, "end": closing, "api": "dictionary", "statement": -1})
+	return sites
+
+
+static func identity_info(source: String, operation: Dictionary) -> Dictionary:
+	var created: Dictionary = MODEL._bindings(str(operation.statement.text))
+	var receiver := str(operation.receiver).get_slice(".", 0)
+	for statement in operation.method.statements:
+		for call in SYNTAX.calls(source, statement):
+			var key_index := 1 if call.api == "call" and not call.args.is_empty() and MODEL.text_literal(str(call.args[0].text)) == "store" else 0
+			if (call.api != "store" and key_index == 0) or call.args.size() < key_index + 2:
+				continue
+			var handle := str(call.args[key_index + 1].text).strip_edges()
+			if statement.start == operation.statement.start or created.has(handle) or handle == receiver:
+				var key: Variant = _registry_key(str(call.args[key_index].text))
+				if key is String and str(call.receiver).is_valid_identifier():
+					return {"kind": "key", "name": key, "manager": str(call.receiver)}
+	var name := str(created.keys()[0]) if not created.is_empty() else receiver
+	return {"kind": "variable", "name": name, "manager": ""}
+
+
+static func rename_identity(source: String, operation: Dictionary, requested: String) -> Dictionary:
+	if source.sha256_text() != operation.hash:
+		return {"ok": false, "error": "The script changed. Rescan before renaming."}
+	var info := identity_info(source, operation)
+	var name := requested.strip_edges()
+	if name.is_empty() or name == info.name:
+		return {"ok": false, "error": "Enter a different, non-empty name."}
+	var edits: Array[Dictionary] = []
+	if info.kind == "key":
+		var sites := _key_sites(source, str(info.manager), operation.method)
+		if sites.any(func(site): return site.key == name):
+			return {"ok": false, "error": "That key is already referenced in this Tweenimator. Choose a unique name."}
+		for site in sites:
+			if site.key == info.name:
+				edits.append({"start": site.start, "end": site.end, "text": encode(StringName(name), operation.language)})
+	else:
+		if not name.is_valid_identifier() or not str(info.name).is_valid_identifier():
+			return {"ok": false, "error": "A variable needs a valid identifier."}
+		var scope_start := int(operation.method.start)
+		var scope_end := int(operation.method.end)
+		var scope := SYNTAX.mask(source).substr(scope_start, scope_end - scope_start)
+		var collision := RegEx.new()
+		collision.compile("\\b" + name + "\\b")
+		if collision.search(scope) or operation.bindings.has(name):
+			return {"ok": false, "error": "That identifier is already used in this context."}
+		# Only rename a declared local; member fields and computed receivers need wider analysis.
+		if not MODEL._bindings(source.substr(operation.method.body, operation.method.end - operation.method.body)).has(info.name):
+			return {"ok": false, "error": "Only local Tween variables can be renamed here. Use Godot's script refactor tools for members."}
+		var pattern := RegEx.new()
+		pattern.compile("(?<![\\w.$%])" + str(info.name) + "\\b")
+		for found in pattern.search_all(scope):
+			edits.append({"start": scope_start + found.get_start(), "end": scope_start + found.get_end(), "text": name})
+	if edits.is_empty():
+		return {"ok": false, "error": "No statically identifiable references found. The source was preserved."}
+	return _edits(source, edits)
+
+
 static func tween_display_name(source: String, operation: Dictionary) -> String:
 	if operation.is_empty():
 		return "Unnamed Tween"

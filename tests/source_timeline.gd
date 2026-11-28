@@ -224,6 +224,34 @@ public partial class Actor : Node2D {
  check(is_equal_approx(visual_fields.arrow_increment("interval","",0.0),0.1),"Zero wait starts with decimal increments")
  check(is_equal_approx(visual_fields.arrow_increment("alpha","modulate:a",0.5),0.05),"Opacity uses fine increments")
  check(is_equal_approx(visual_fields.arrow_increment("loops","",2.0,true),1.0),"Integer parameters keep integer increments")
+ var rename_base := """extends Node2D
+var animator := Tweenimator.new()
+var other := Tweenimator.new()
+func animate() -> void:
+ animator.store(&"intro", animator.move_by(self, Vector2(5,0), 0.4))
+ # intro stays in this comment
+ print("intro")
+ other.store(&"intro", other.fade_to(self, 0.5, 0.4))
+func control() -> void:
+ animator.pause(&"intro")
+ animator.get_tween(&"intro").play()
+ var found = animator.tweens[&"intro"]
+ other.pause(&"intro")
+"""
+ var rename_doc := MODEL.analyze(rename_base,"res://rename.gd",owner,owner)
+ var renamed := WRITER.rename_identity(rename_base,rename_doc.operations[0],"entrance")
+ check(renamed.ok and WRITER.validate(renamed.source,"gd").ok,"Registry rename compiles")
+ check('animator.store(&"entrance"' in renamed.source and 'animator.pause(&"entrance")' in renamed.source and 'animator.get_tween(&"entrance")' in renamed.source and 'animator.tweens[&"entrance"]' in renamed.source,"Registry rename updates store, playback, lookup and dictionary accesses")
+ check('other.pause(&"intro")' in renamed.source and 'print("intro")' in renamed.source and "# intro stays" in renamed.source,"Registry rename preserves other instances and unrelated text")
+ var duplicate := WRITER.insert_property(inline_base,inline_doc.methods[0],{"kind":"end"},owner,"position",relative,duration,interval,"own",{"instance":"animations","name":"first","store":true})
+ check(not duplicate.ok,"Duplicate registry key rejected before generation")
+ var renamed_var := WRITER.rename_identity(source,doc.operations[0],"travel")
+ check(renamed_var.ok and "var travel := create_tween()" in renamed_var.source and "travel.parallel()" in renamed_var.source,"Variable rename updates declaration and uses")
+ check(WRITER.validate(renamed_var.source,"gd").ok,"Renamed local source compiles")
+ check(not WRITER.rename_identity(source,doc.operations[0],"actor").ok,"Variable rename rejects in-scope collision")
+ var key_collision_source := rename_base + "\nfunc another() -> void:\n animator.pause(&\"taken\")\n"
+ var collision_doc := MODEL.analyze(key_collision_source,"res://rename.gd",owner,owner)
+ check(not WRITER.rename_identity(key_collision_source,collision_doc.operations[0],"taken").ok,"Registry rename rejects referenced key collision")
  var file := FileAccess.open("res://write_test.gd",FileAccess.WRITE)
  file.store_string(source)
  file.close()

@@ -402,10 +402,28 @@ func _select_operation(index: int) -> void:
 	kind_icon.tooltip_text = badge.text
 	badge.queue_free()
 	var tween_name := WRITER.tween_display_name(_document_source(_operation.path), _operation)
-	var identity_label := _label(tween_name + (" · " + str(_operation.property) if not str(_operation.property).is_empty() else ""), 14)
-	identity_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	identity_label.tooltip_text = "Tween name: " + tween_name + "\nAnimated property: " + str(_operation.property)
-	identity.add_child(identity_label)
+	var name_edit := LineEdit.new()
+	name_edit.text = tween_name
+	name_edit.custom_minimum_size.x = 105
+	name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_edit.tooltip_text = "Rename this Tween key or local variable in this script. Recognized references are updated together. Dynamic keys and references from other scripts cannot be inferred."
+	identity.add_child(name_edit)
+	var rename := Button.new()
+	rename.icon = _icon("Edit")
+	rename.tooltip_text = "Apply name and update references"
+	rename.disabled = true
+	identity.add_child(rename)
+	name_edit.text_changed.connect(func(text: String): rename.disabled = text.strip_edges().is_empty() or text == tween_name or not _operation.verified)
+	var rename_call := func():
+		var original := _document_source(_operation.path)
+		var result := WRITER.rename_identity(original, _operation, name_edit.text)
+		_commit_result(_operation.path, original, result, "Rename Tween and references")
+	rename.pressed.connect(rename_call)
+	name_edit.text_submitted.connect(func(_text: String): rename_call.call())
+	var property_label := _label(str(_operation.property), 12)
+	property_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	property_label.tooltip_text = "Animated property"
+	identity.add_child(property_label)
 	var method_link := LinkButton.new()
 	method_link.text = str(_operation.api) + "()  ↗"
 	method_link.add_theme_font_size_override("font_size", 17)
