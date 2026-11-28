@@ -361,14 +361,29 @@ func _select_operation(index: int) -> void:
 	_fields.clear()
 	_clear(inspector)
 	jump_button.disabled = false
-	var operation_icon := "Animation"
-	if _operation.api == "tween_property":
-		operation_icon = "Edit"
-	elif _operation.api == "tween_callback":
-		operation_icon = "Signal"
-	_section(inspector, operation_icon, "TWEEN CALL", str(_operation.api) + "()")
-	inspector.add_child(_label(_operation.path.get_file() + " · " + str(_operation.method.name) + "() · line " + str(_operation.line), 13))
-	inspector.add_child(_label(("Tracked property: " + str(_operation.property)) if not str(_operation.property).is_empty() else "Callback/control operation · original target preserved", 14))
+	var header := VBoxContainer.new()
+	header.add_theme_constant_override("separation", 8)
+	var managed: bool = _operation.helper
+	var receiver_name := str(_operation.receiver).get_slice(".", 0)
+	var receiver_binding := str(_operation.bindings.get(receiver_name, ""))
+	for binding in _operation.bindings:
+		if ("Tweenimator" in str(_operation.bindings[binding]) or "tweenimator.gd" in str(_operation.bindings[binding])) and receiver_binding.begins_with(str(binding) + "."):
+			managed = true
+	var badge := _label("TWEENIMATOR" if managed else "GODOT TWEEN", 12)
+	badge.modulate.a = 0.7
+	header.add_child(badge)
+	var method_link := LinkButton.new()
+	method_link.text = str(_operation.api) + "()  ↗"
+	method_link.add_theme_font_size_override("font_size", 19)
+	method_link.tooltip_text = "Open this function's documentation"
+	method_link.pressed.connect(func(): plugin.call("open_tween_documentation", str(_operation.api), bool(_operation.helper)))
+	header.add_child(method_link)
+	header.add_child(_label(_operation.path.get_file() + " · " + str(_operation.method.name) + "() · L" + str(_operation.line), 12))
+	_inspector_card(header)
+	if not str(_operation.property).is_empty():
+		var property_label := _label(str(_operation.property), 14)
+		property_label.tooltip_text = "Animated property"
+		header.add_child(property_label)
 	if not _operation.relevant and not _operation.get("related_sequence", false):
 		inspector.add_child(_label("Runtime target: this call may involve the selected node. Source analysis cannot prove that binding.", 14))
 	if _operation.start == null:
@@ -377,6 +392,9 @@ func _select_operation(index: int) -> void:
 		inspector.add_child(_label("Unverified Tween/helper receiver. This call is shown for inspection; visual edits are disabled.", 14))
 	var schema: Dictionary = MODEL.schemas().get(_operation.api, {})
 	var defaults: Array = schema.get("default_args", [])
+	var parameters := VBoxContainer.new()
+	parameters.add_theme_constant_override("separation", 12)
+	_inspector_card(parameters)
 	var names: Array = _operation.names
 	for argument_index in names.size():
 		var name := str(names[argument_index])
@@ -384,7 +402,7 @@ func _select_operation(index: int) -> void:
 			continue
 		var expression := str(_operation.args[argument_index].text) if argument_index < _operation.args.size() else ""
 		var sample: Variant = null
-		if name in ["value", "to", "from"]:
+		if name in ["value", "to", "from", "offset", "radians", "degrees"]:
 			sample = _operation.sample
 		elif name in ["duration", "interval", "amount", "strength", "distance", "duration_down", "duration_up", "alpha", "decibels"]:
 			sample = 0.0
@@ -395,15 +413,31 @@ func _select_operation(index: int) -> void:
 			if default_index >= 0 and default_index < defaults.size():
 				sample = defaults[default_index]
 		var field = FIELD.new()
-		field.build(name + (" · seconds" if "duration" in name or name == "interval" else ""), expression, sample, _operation.method.parameters, OPTIONS.properties(selected_node), name in ["value", "to"])
-		inspector.add_child(field)
+		field.build(name + (" · seconds" if "duration" in name or name == "interval" else ""), expression, sample, _operation.method.parameters, OPTIONS.properties(selected_node), false)
+		parameters.add_child(field)
 		_fields[argument_index] = field
 	var apply := _button(inspector, "Apply parameters to source", "Save", _apply_parameters)
 	apply.disabled = not _operation.verified or "::" in _operation.path
-	_button(inspector, "Move this call…", "MoveUp", _open_move)
-	_button(inspector, "Jump to source line", "Script", _jump_source)
+	var actions := HBoxContainer.new()
+	inspector.add_child(actions)
+	_button(actions, "Move call…", "MoveUp", _open_move)
+	_button(actions, "Source", "Script", _jump_source)
 	_show_source(_operation.path, _operation.line)
 	graph.queue_redraw()
+
+
+func _inspector_card(content: Control) -> void:
+	var panel := PanelContainer.new()
+	var editor := EditorInterface.get_base_control()
+	var style := StyleBoxFlat.new()
+	style.bg_color = editor.get_theme_color("dark_color_1", "Editor")
+	style.border_color = editor.get_theme_color("font_color", "Label") * Color(1, 1, 1, 0.12)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(7)
+	style.set_content_margin_all(12)
+	panel.add_theme_stylebox_override("panel", style)
+	panel.add_child(content)
+	inspector.add_child(panel)
 
 
 func _add_legend(parent: HBoxContainer, title: String, color: Color) -> void:
@@ -453,36 +487,81 @@ func _open_move() -> void:
 	if _operation.is_empty():
 		return
 	var operation := _operation.duplicate()
+	var original := _document_source(operation.path)
 	var dialog := ConfirmationDialog.new()
 	dialog.title = "Move Tween · " + str(operation.method.name)
 	dialog.dialog_hide_on_ok = false
+	dialog.unresizable = false
 	dialog.get_ok_button().text = "Move Tween"
 	var body := VBoxContainer.new()
-	body.custom_minimum_size.x = 650
-	body.add_theme_constant_override("separation", 12)
+	body.add_theme_constant_override("separation", 10)
 	dialog.add_child(body)
-	_section(body, "MoveUp", "CHOOSE A GAP", "Move the call; keep the surrounding code")
+	body.add_child(_label("Choose the new location in Original. Result updates before you save.", 14))
 	var picker := OptionButton.new()
 	picker.fit_to_longest_item = false
+	picker.get_popup().max_size = Vector2i(700, 320)
 	var anchors := _anchors(operation.method)
 	for anchor in anchors:
 		picker.add_item(anchor.label)
 	body.add_child(picker)
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 14)
+	body.add_child(columns)
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.custom_minimum_size.x = 430
+	columns.add_child(left)
+	left.add_child(_label("Original · choose destination", 16))
 	var placement = preload("res://addons/tween_animation/editor/placement_picker.gd").new()
 	placement.build()
-	body.add_child(placement)
-	placement.configure(_document_source(operation.path), operation.method, anchors, 0)
-	placement.placement_selected.connect(func(index: int): picker.select(index))
-	picker.item_selected.connect(placement.select_anchor)
+	var preview_height := clampi((original.count("\n") + 3) * 22, 180, 420)
+	placement.editor.custom_minimum_size.y = preview_height
+	left.add_child(placement)
+	placement.configure(original, operation.method, anchors, 0)
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.custom_minimum_size.x = 430
+	columns.add_child(right)
+	right.add_child(_label("Result · after moving", 16))
+	var result_view := CodeEdit.new()
+	result_view.editable = false
+	result_view.gutters_draw_line_numbers = true
+	result_view.wrap_mode = TextEdit.LINE_WRAPPING_NONE
+	result_view.custom_minimum_size.y = preview_height
+	result_view.syntax_highlighter = placement.editor.syntax_highlighter.duplicate()
+	result_view.add_theme_color_override("font_readonly_color", EditorInterface.get_base_control().get_theme_color("font_color", "Label"))
+	# Match the placement pane's compact controls above its source editor.
+	var spacer := Control.new()
+	spacer.custom_minimum_size.y = 38
+	right.add_child(spacer)
+	right.add_child(result_view)
+	var feedback := _label("", 13)
+	body.add_child(feedback)
+	var refresh := func():
+		var result := WRITER.move_statement(original, operation, operation.method, anchors[picker.selected])
+		dialog.get_ok_button().disabled = not result.ok
+		feedback.text = "Existing code is preserved. Confirm to save the result." if result.ok else str(result.error)
+		result_view.text = str(result.source) if result.ok else original
+		if result.ok:
+			var moved_text := str(operation.statement.text).strip_edges()
+			var moved_offset := result_view.text.find(moved_text)
+			if moved_offset >= 0:
+				var line := SYNTAX.line_at(result_view.text, moved_offset) - 1
+				for index in range(line, mini(line + moved_text.count("\n") + 1, result_view.get_line_count())):
+					result_view.set_line_background_color(index, Color(0.5, 0.5, 0.5, 0.18))
+				result_view.set_caret_line(line)
+				result_view.center_viewport_to_caret()
+	placement.placement_selected.connect(func(index: int): picker.select(index); refresh.call())
+	picker.item_selected.connect(func(index: int): placement.select_anchor(index); refresh.call())
 	dialog.confirmed.connect(func():
-		var original := _document_source(operation.path)
 		var result := WRITER.move_statement(original, operation, operation.method, anchors[picker.selected])
 		if _commit_result(operation.path, original, result, "Move Tween call"):
 			dialog.queue_free()
 	)
 	dialog.canceled.connect(dialog.queue_free)
 	add_child(dialog)
-	dialog.popup_centered_clamped(Vector2i(740, 530), 0.9)
+	refresh.call()
+	dialog.popup_centered_clamped(Vector2i(1060, preview_height + 220), 0.9)
 
 
 func _anchors(method: Dictionary) -> Array[Dictionary]:

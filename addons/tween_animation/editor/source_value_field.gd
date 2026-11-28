@@ -36,7 +36,7 @@ func build(title: String, expression: String, sample: Variant, parameters: Array
 	for type in _types:
 		type_picker.add_item(type_string(type))
 	type_picker.select(maxi(_types.find(typeof(_value)), 0))
-	type_picker.visible = sample == null
+	type_picker.visible = sample == null and not parsed.ok
 	type_picker.item_selected.connect(func(index: int):
 		_value = {TYPE_FLOAT: 0.0, TYPE_INT: 0, TYPE_VECTOR2: Vector2.ZERO, TYPE_VECTOR3: Vector3.ZERO, TYPE_COLOR: Color.WHITE, TYPE_BOOL: false, TYPE_STRING: ""}[_types[index]]
 		_rebuild_fields()
@@ -47,8 +47,8 @@ func build(title: String, expression: String, sample: Variant, parameters: Array
 	picker = OptionButton.new()
 	picker.fit_to_longest_item = false
 	picker.custom_minimum_size.x = 220
-	if not expression.is_empty():
-		_add_mode("Original value" if parsed.ok else "Runtime expression · keep", "keep")
+	if not expression.is_empty() and not parsed.ok:
+		_add_mode("Runtime expression · keep", "keep")
 	_add_mode("Value", "constant")
 	if allow_relative and typeof(_value) in [TYPE_FLOAT, TYPE_INT, TYPE_VECTOR2, TYPE_VECTOR3, TYPE_COLOR]:
 		_add_mode("Offset from current · evaluated when called", "relative")
@@ -57,6 +57,7 @@ func build(title: String, expression: String, sample: Variant, parameters: Array
 	if allow_relative and not properties.is_empty():
 		_add_mode("Selected node property · evaluated when called", "property")
 	picker.item_selected.connect(func(_index: int): _sync_mode(); _mark_dirty())
+	picker.visible = _modes.size() > 1
 	add_child(picker)
 	runtime_label = Label.new()
 	runtime_label.text = expression

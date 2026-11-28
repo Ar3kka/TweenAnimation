@@ -85,6 +85,17 @@ func build() -> void:
 	_filter()
 
 
+func show_function(key: String) -> void:
+	search.clear()
+	category.select(0)
+	target_filter.select(0)
+	kind_tabs.current_tab = 2
+	current_key = key
+	_filter()
+	if entries.has(key):
+		_show_entry(key)
+
+
 func _read_signatures() -> void:
 	var pattern := RegEx.new()
 	pattern.compile("(?m)^func ([a-z_]+)\\((.*)\\) -> ([^:]+):")

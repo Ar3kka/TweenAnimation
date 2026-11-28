@@ -110,6 +110,17 @@ func _open_timeline() -> void:
 	code_timeline.rescan()
 
 
+func open_tween_documentation(api: String, helper: bool) -> void:
+	if helper:
+		if content_mode == 2:
+			_set_content_mode(0)
+		tabs.current_tab = 2
+		tabs.get_child(2).call("show_function", api)
+	else:
+		get_editor_interface().get_script_editor().goto_help("class_method:Tween:" + api)
+		get_editor_interface().set_main_screen_editor("Script")
+
+
 func _open_visual_workspace(add_tween: bool) -> void:
 	_open_timeline()
 	if add_tween:
