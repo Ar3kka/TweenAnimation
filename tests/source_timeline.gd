@@ -158,6 +158,9 @@ public partial class Actor : Node2D {
  var stored_next := WRITER.insert_property(inline_base,inline_doc.methods[0],{"kind":"end"},owner,"position",relative,duration,interval,"auto",{"instance":"animations","name":"second","store":true})
  check(stored_next.ok and WRITER.validate(stored_next.source,"gd").ok,"Inline stored successor compiles")
  check('animations.store(&"second", animations.on_tween(animations.get_tween(&"first")).move_by(' in stored_next.source,"Named successor uses a single registry call")
+ var inline_lines := WRITER.source_highlight_lines(inline_base,inline_doc.operations[0])
+ check(1 in inline_lines and 3 in inline_lines,"Source preview highlights global Tweenimator and selected inline call")
+ check(WRITER.source_highlight_lines(inline_base+"# unsaved edit",inline_doc.operations[0]).is_empty(),"Stale source ranges are not highlighted")
  var variable_base := "extends Node2D\nvar animations := Tweenimator.new()\nfunc animate() -> void:\n var intro := 1\n pass\n"
  var variable_doc := MODEL.analyze(variable_base,"res://variables.gd",owner,owner)
  var local_next := WRITER.insert_property(variable_base,variable_doc.methods[0],{"kind":"end"},owner,"position",relative,duration,interval,"own",{"instance":"animations","name":"intro","store":false})

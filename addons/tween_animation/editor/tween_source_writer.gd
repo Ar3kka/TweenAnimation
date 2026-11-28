@@ -333,6 +333,49 @@ static func move_statement(source: String, operation: Dictionary, method: Dictio
 	return _edits(source, edits)
 
 
+## Selected statement plus the receiver/manager declarations that support it.
+static func source_highlight_lines(source: String, operation: Dictionary) -> PackedInt32Array:
+	var lines := PackedInt32Array()
+	if operation.is_empty() or source.sha256_text() != operation.get("hash", ""):
+		return lines
+	var statement: Dictionary = operation.statement
+	var last := int(statement.end)
+	while last > int(statement.start) and source[last - 1] in ["\n", "\r", " ", "\t"]:
+		last -= 1
+	for line in range(SYNTAX.line_at(source, statement.start) - 1, SYNTAX.line_at(source, last) ):
+		if not line in lines:
+			lines.append(line)
+	var created: Dictionary = MODEL._bindings(str(statement.text))
+	for sibling in operation.method.statements:
+		for call in SYNTAX.calls(source, sibling):
+			if call.api == "store" and call.args.size() >= 2 and created.has(str(call.args[1].text).strip_edges()):
+				for line in range(SYNTAX.line_at(source, sibling.start) - 1, SYNTAX.line_at(source, sibling.end)):
+					if not line in lines:
+						lines.append(line)
+	var names: Array[String] = [str(operation.receiver).get_slice(".", 0)]
+	var definition := str(operation.bindings.get(names[0], ""))
+	for variable in operation.bindings:
+		var value := str(operation.bindings[variable])
+		if ("Tweenimator" in value or "tweenimator.gd" in value) and (str(variable) in str(statement.text) or definition.begins_with(str(variable) + ".")):
+			names.append(str(variable))
+	var methods := SYNTAX.methods(source, str(operation.language))
+	for name in names:
+		if not name.is_valid_identifier():
+			continue
+		var pattern := RegEx.new()
+		pattern.compile("(?m)^[ \t]*(?:(?:@onready|private|public|readonly)[ \t]+)*(?:var|[A-Za-z_][\\w.<>]*)[ \t]+" + name + "\\b[^\n]*")
+		for found in pattern.search_all(source):
+			var outside_scope := false
+			for method in methods:
+				if found.get_start() >= method.start and found.get_start() < method.end and method.id != operation.method.id:
+					outside_scope = true
+			if not outside_scope:
+				var line := SYNTAX.line_at(source, found.get_start()) - 1
+				if not line in lines:
+					lines.append(line)
+	return lines
+
+
 static func ensure_ready_method(source: String, language: String) -> Dictionary:
 	if language != "gd":
 		return {"ok": false, "error": "No editable instance method found. Add a method in Godot .NET and rescan."}

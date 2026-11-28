@@ -30,6 +30,7 @@ var graph: Control
 var inspector: HFlowContainer
 var source_editor: CodeEdit
 var source_panel: VBoxContainer
+var _source_frame: PanelContainer
 var inspector_scroll: ScrollContainer
 var add_button: Button
 var jump_button: Button
@@ -37,6 +38,10 @@ var _fields: Dictionary = {}
 var _operation: Dictionary = {}
 var _source_path := ""
 var _source_dirty := false
+var _source_snapshot := ""
+var _source_save: Button
+var _source_discard: Button
+var _source_open: Button
 var _busy := false
 var _last_write_ok := false
 var _span := 1.0
@@ -124,18 +129,27 @@ func build(editor_plugin: EditorPlugin) -> void:
 	inspector.add_theme_constant_override("v_separation", 10)
 	inspector_scroll.add_child(inspector)
 	source_panel = VBoxContainer.new()
-	add_child(source_panel)
+	source_panel.add_theme_constant_override("separation", 8)
+	_source_frame = PanelContainer.new()
+	var source_style := StyleBoxFlat.new()
+	source_style.bg_color = EditorInterface.get_base_control().get_theme_color("dark_color_1", "Editor")
+	source_style.set_corner_radius_all(7)
+	source_style.set_content_margin_all(10)
+	_source_frame.add_theme_stylebox_override("panel", source_style)
+	_source_frame.add_child(source_panel)
+	add_child(_source_frame)
 	var source_tools := HBoxContainer.new()
 	source_panel.add_child(source_tools)
-	_button(source_tools, "Save source draft", "Save", _save_source_draft)
-	_button(source_tools, "Discard draft", "Reload", _discard_source_draft)
-	_button(source_tools, "Open in Godot script editor", "Script", _open_in_editor)
+	_source_save = _button(source_tools, "Save draft", "Save", _save_source_draft)
+	_source_discard = _button(source_tools, "Discard draft", "Reload", _discard_source_draft)
+	_source_open = _button(source_tools, "Open in script editor", "Script", _open_in_editor)
 	source_editor = CodeEdit.new()
 	source_editor.custom_minimum_size.y = 330
 	source_editor.gutters_draw_line_numbers = true
-	source_editor.text_changed.connect(func(): _source_dirty = true)
+	source_editor.text_changed.connect(_source_text_changed)
 	source_panel.add_child(source_editor)
 	_style_source()
+	_update_source_actions()
 	set_content_mode(mode)
 
 
@@ -201,7 +215,7 @@ func _update_node_summary() -> void:
 func set_content_mode(value: int) -> void:
 	mode = clampi(value, 0, 2)
 	if is_instance_valid(source_panel):
-		source_panel.visible = mode != 2 and not _operation.is_empty()
+		_source_frame.visible = mode != 2 and not _operation.is_empty()
 		inspector_scroll.visible = true
 
 
@@ -279,7 +293,7 @@ func _filter() -> void:
 		jump_button.disabled = true
 		_clear(inspector)
 		inspector_scroll.hide()
-		source_panel.hide()
+		_source_frame.hide()
 	else:
 		add_button.show()
 		inspector_scroll.show()
@@ -437,8 +451,11 @@ func _select_operation(index: int) -> void:
 	var actions := VBoxContainer.new()
 	_inspector_card(actions)
 	var apply := _button(actions, "Apply values", "Save", _apply_parameters)
-	apply.disabled = not _operation.verified or "::" in _operation.path
-	_button(actions, "Move call…", "MoveUp", _open_move)
+	apply.disabled = true
+	for field in _fields.values():
+		field.changed.connect(func(): apply.disabled = not _operation.verified or "::" in _operation.path or not _fields.values().any(func(item): return item.dirty))
+	var move_button := _button(actions, "Move call…", "MoveUp", _open_move)
+	move_button.disabled = not _operation.verified or "::" in _operation.path
 	_button(actions, "Source", "Script", _jump_source)
 	_show_source(_operation.path, _operation.line)
 	graph.queue_redraw()
@@ -1099,14 +1116,43 @@ func _show_source(path: String, line: int) -> void:
 		_message("Save or discard this source draft before opening another source file.")
 		return
 	if not (_source_dirty and path == _source_path):
-		source_editor.text = _document_source(path)
+		_source_snapshot = _document_source(path)
+		source_editor.text = _source_snapshot
 		_source_dirty = false
 	_source_path = path
-	source_panel.visible = mode != 2
+	_update_source_actions()
+	_highlight_selected_source()
+	_source_frame.visible = mode != 2
 	source_editor.set_caret_line(maxi(0, line - 1))
 	source_editor.center_viewport_to_caret()
 	if mode != 2 and ((mode == 0 and MODEL.language(path) == "cs") or (mode == 1 and MODEL.language(path) == "gd")):
 		_message("This source is " + ("C#" if MODEL.language(path) == "cs" else "GDScript") + ". The content preference does not translate project scripts.")
+
+
+func _source_text_changed() -> void:
+	_source_dirty = source_editor.text != _source_snapshot
+	_update_source_actions()
+	_highlight_selected_source()
+
+
+func _update_source_actions() -> void:
+	var has_source := not _source_path.is_empty() and FileAccess.file_exists(_source_path)
+	_source_save.disabled = not has_source or not _source_dirty
+	_source_discard.disabled = not has_source or not _source_dirty
+	_source_open.disabled = not has_source
+	_source_save.tooltip_text = "Save your source edits" if _source_dirty else "No changes to save"
+	_source_discard.tooltip_text = "Reload the saved source" if _source_dirty else "No changes to discard"
+
+
+func _highlight_selected_source() -> void:
+	for line in source_editor.get_line_count():
+		source_editor.set_line_background_color(line, Color.TRANSPARENT)
+	if _source_dirty:
+		return
+	var color := EditorInterface.get_base_control().get_theme_color("font_color", "Label")
+	for line in WRITER.source_highlight_lines(source_editor.text, _operation):
+		if line < source_editor.get_line_count():
+			source_editor.set_line_background_color(line, Color(color, 0.12))
 
 
 func _style_source() -> void:
@@ -1123,6 +1169,11 @@ func _style_source() -> void:
 	for keyword in ["var", "func", "extends", "await", "if", "else", "return", "new", "public", "private", "void", "class", "using", "partial"]:
 		syntax.add_keyword_color(keyword, Color("c6a6e6"))
 	source_editor.syntax_highlighter = syntax
+	var normal := source_editor.get_theme_stylebox("normal").duplicate() as StyleBox
+	for side in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
+		normal.set_content_margin(side, 10)
+	source_editor.add_theme_stylebox_override("normal", normal)
+	source_editor.add_theme_stylebox_override("read_only", normal)
 
 
 func _jump_source() -> void:
@@ -1152,12 +1203,14 @@ func _save_source_draft() -> void:
 	_source_dirty = false
 	if not _commit_result(_source_path, original, {"ok": true, "source": draft}, "Edit Tween source"):
 		_source_dirty = true
+	_update_source_actions()
 
 
 func _discard_source_draft() -> void:
 	_source_dirty = false
 	if not _source_path.is_empty():
-		source_editor.text = FileAccess.get_file_as_string(_source_path)
+		_source_snapshot = FileAccess.get_file_as_string(_source_path)
+		source_editor.text = _source_snapshot
 		_source_dirty = false
 	rescan()
 
