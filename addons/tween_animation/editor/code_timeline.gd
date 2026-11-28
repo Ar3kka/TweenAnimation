@@ -591,11 +591,15 @@ func _open_move() -> void:
 	left.add_child(original_title)
 	var placement = preload("res://addons/tween_animation/editor/placement_picker.gd").new()
 	placement.build()
+	placement.get_child(0).hide()
 	var preview_height := clampi((original.count("\n") + 3) * 22, 160, 360)
 	placement.editor.custom_minimum_size.y = preview_height
 	left.add_child(placement)
 	placement.configure(original, operation.method, anchors, -1)
 	placement.marker.text = "Click a statement inside " + str(operation.method.name) + "() to place the call above it."
+	placement.marker.reparent(body)
+	placement.marker.autowrap_mode = TextServer.AUTOWRAP_OFF
+	placement.marker.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.custom_minimum_size.x = 430
@@ -610,14 +614,17 @@ func _open_move() -> void:
 	result_view.custom_minimum_size.y = preview_height
 	result_view.syntax_highlighter = placement.editor.syntax_highlighter.duplicate()
 	result_view.add_theme_color_override("font_readonly_color", EditorInterface.get_base_control().get_theme_color("font_color", "Label"))
-	# Match the placement pane's compact controls above its source editor.
-	var spacer := Control.new()
-	spacer.custom_minimum_size.y = 38
-	right.add_child(spacer)
 	right.add_child(result_view)
 	result_view.placeholder_text = "Choose a destination in Original to preview the move."
 	var optional_row := HBoxContainer.new()
-	optional_row.add_child(_label("Optional position", 12))
+	optional_row.add_theme_constant_override("separation", 10)
+	optional_row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var optional_label := _label("Optional position", 12)
+	optional_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	optional_label.custom_minimum_size.x = 110
+	optional_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	optional_row.add_child(optional_label)
+	picker.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	optional_row.add_child(picker)
 	body.add_child(optional_row)
