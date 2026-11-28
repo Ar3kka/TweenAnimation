@@ -317,6 +317,10 @@ func control() -> void:
  var unknown_connection := "extends Node2D\nvar animate := Tweenimator.new()\nfunc motion() -> void:\n animate.on_tween(&\"external\").move_to(self,Vector2(20,0),0.6)\n"
  var unknown_doc := MODEL.analyze(unknown_connection,"res://external.gd",owner,owner)
  check(unknown_doc.operations[0].connected and unknown_doc.operations[0].start==null,"Unknown predecessor stays runtime-dependent")
+ var timeline_script = preload("res://addons/tween_animation/editor/code_timeline.gd")
+ var bar_rect: Rect2 = timeline_script.effect_rect(51.0,210.0,120.0)
+ check(is_equal_approx(bar_rect.position.y-47.0,7.0) and is_equal_approx(109.0-bar_rect.end.y,7.0),"Tween bar has equal seven-pixel lane margins")
+ check(is_equal_approx(bar_rect.get_center().y,78.0),"Connection endpoints align with taller bar center")
  var file := FileAccess.open("res://write_test.gd",FileAccess.WRITE)
  file.store_string(source)
  file.close()

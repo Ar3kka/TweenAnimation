@@ -320,6 +320,11 @@ func _filter() -> void:
 		_select_operation(0)
 
 
+static func effect_rect(row_y: float, x: float, width: float) -> Rect2:
+	# Lanes run from row_y - 4 to row_y + 58: seven pixels on either side.
+	return Rect2(x, row_y + 3, width, 48)
+
+
 func _draw_graph() -> void:
 	var foreground := get_theme_color("font_color", "Label")
 	var accent := EditorInterface.get_base_control().get_theme_color("accent_color", "Editor")
@@ -369,33 +374,33 @@ func _draw_graph() -> void:
 		graph.draw_string(font, Vector2(20, y + 46), origin, HORIZONTAL_ALIGNMENT_LEFT, 178, 10, Color(foreground, 0.55))
 		var start_x := axis_start if operation.start == null else axis_start + width * float(operation.start) / _span
 		var end_x := start_x if operation.end == null else axis_start + width * float(operation.end) / _span
-		positions[operation.id] = {"x": start_x, "end": end_x, "y": y + 20}
+		positions[operation.id] = {"x": start_x, "end": end_x, "y": y + 27}
 		if str(operation.get("predecessor_id", "")).is_empty():
-			var center := Vector2(start_x - 8, y + 20)
+			var center := Vector2(start_x - 8, y + 27)
 			if creation.get("kind", "External") == "External":
 				graph.draw_circle(center, 4, Color(foreground,0.6), false, 1.0)
 			else:
 				graph.draw_colored_polygon(PackedVector2Array([center + Vector2(0,-5),center + Vector2(5,0),center + Vector2(0,5),center + Vector2(-5,0)]), Color(foreground,0.6))
 		if operation.start == null or operation.duration == null:
-			var unknown := Rect2(axis_start, y + 3, width, 34)
+			var unknown := effect_rect(y, axis_start, width)
 			var runtime_color := Color("9b8abd")
 			graph.draw_rect(unknown, Color(runtime_color, 0.18))
 			graph.draw_rect(unknown, Color(runtime_color, 0.7), false, 1.0)
-			graph.draw_string(font, Vector2(axis_start + 12, y + 25), operation.api + "  ·  runtime timing", HORIZONTAL_ALIGNMENT_LEFT, width - 22, 13, foreground)
+			graph.draw_string(font, Vector2(axis_start + 12, y + 32), operation.api + "  ·  runtime timing", HORIZONTAL_ALIGNMENT_LEFT, width - 22, 13, foreground)
 		else:
 			var x := axis_start + width * float(operation.start) / _span
 			var extent := maxf(12, width * float(operation.duration) / _span)
 			var effect_color := Color("d9a84e") if operation.api == "tween_interval" else accent
-			var effect := Rect2(x, y + 3, extent, 34)
+			var effect := effect_rect(y, x, extent)
 			graph.draw_rect(effect, Color(effect_color, 0.9 if selected else 0.62))
-			graph.draw_circle(Vector2(x, y + 20), 4.5, effect_color.lightened(0.16))
-			graph.draw_circle(Vector2(x + extent, y + 20), 4.5, effect_color.lightened(0.16))
+			graph.draw_circle(Vector2(x, y + 27), 4.5, effect_color.lightened(0.16))
+			graph.draw_circle(Vector2(x + extent, y + 27), 4.5, effect_color.lightened(0.16))
 			if operation.interval != null and float(operation.interval) > 0:
-				var pause := Rect2(x + extent, y + 3, width * float(operation.interval) / _span, 34)
+				var pause := effect_rect(y, x + extent, width * float(operation.interval) / _span)
 				graph.draw_rect(pause, Color("d9a84e", 0.35))
 				graph.draw_line(pause.position, pause.position + Vector2(pause.size.x, 0), Color("d9a84e", 0.8), 1.0)
 			var label_color := Color.BLACK if effect_color.get_luminance() > 0.55 else Color.WHITE
-			graph.draw_string(font, Vector2(x + 9, y + 25), operation.api, HORIZONTAL_ALIGNMENT_LEFT, maxf(extent - 18, 34), 12, label_color)
+			graph.draw_string(font, Vector2(x + 9, y + 32), operation.api, HORIZONTAL_ALIGNMENT_LEFT, maxf(extent - 18, 34), 12, label_color)
 
 	for operation in visible_operations.slice(0, mini(16, visible_operations.size())):
 		var previous := str(operation.get("predecessor_id", ""))
@@ -404,12 +409,19 @@ func _draw_graph() -> void:
 		var parent: Dictionary = positions[previous]
 		var child: Dictionary = positions[operation.id]
 		var parallel: bool = operation.get("relationship", "") == "Parallel"
-		var start := Vector2(parent.x if parallel else parent.end, parent.y + 17)
-		var finish := Vector2(child.x, child.y - 17)
+		var start := Vector2(parent.x if parallel else parent.end, parent.y + 24)
+		var finish := Vector2(child.x, child.y - 24)
 		var middle_y := (start.y + finish.y) / 2.0
-		var color := Color("9b8abd", 0.8) if operation.get("connected", false) else Color(foreground, 0.45)
-		graph.draw_polyline(PackedVector2Array([start,Vector2(start.x,middle_y),Vector2(finish.x,middle_y),finish]), color, 1.5, true)
-		graph.draw_colored_polygon(PackedVector2Array([finish+Vector2(-4,-5),finish+Vector2(4,-5),finish]),color)
+		var color := Color(foreground, 0.95)
+		if operation.get("connected", false):
+			color = Color("c9b8ff") if foreground.get_luminance() > 0.5 else Color("684394")
+		var path := PackedVector2Array([start,Vector2(start.x,middle_y),Vector2(finish.x,middle_y),finish])
+		# A contrasting under-stroke keeps connections legible over grids and bars.
+		graph.draw_polyline(path, background, 6.0, true)
+		graph.draw_polyline(path, color, 3.0, true)
+		graph.draw_circle(start, 3.5, color)
+		graph.draw_colored_polygon(PackedVector2Array([finish+Vector2(-8,-10),finish+Vector2(8,-10),finish+Vector2(0,2)]),background)
+		graph.draw_colored_polygon(PackedVector2Array([finish+Vector2(-6,-8),finish+Vector2(6,-8),finish]),color)
 
 
 func _graph_input(event: InputEvent) -> void:
