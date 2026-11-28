@@ -40,6 +40,7 @@ var _source_path := ""
 var _source_dirty := false
 var _source_snapshot := ""
 var _source_save: Button
+var _source_origin: Button
 var _source_discard: Button
 var _busy := false
 var _last_write_ok := false
@@ -142,6 +143,7 @@ func build(editor_plugin: EditorPlugin) -> void:
 	source_panel.add_child(source_tools)
 	_source_save = _button(source_tools, "Save draft", "Save", _save_source_draft)
 	_source_discard = _button(source_tools, "Discard draft", "Reload", _discard_source_draft)
+	_source_origin = _button(source_tools, "Source origin", "Script", _open_in_editor)
 	source_editor = CodeEdit.new()
 	source_editor.custom_minimum_size.y = 110
 	source_editor.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -377,7 +379,7 @@ func _select_operation(index: int) -> void:
 	_clear(inspector)
 	jump_button.disabled = false
 	var header := VBoxContainer.new()
-	header.custom_minimum_size.x = 200
+	header.custom_minimum_size.x = 180
 	header.add_theme_constant_override("separation", 8)
 	var managed: bool = _operation.helper
 	var receiver_name := str(_operation.receiver).get_slice(".", 0)
@@ -397,7 +399,13 @@ func _select_operation(index: int) -> void:
 	kind_icon.custom_minimum_size = Vector2(20, 20)
 	kind_icon.modulate = badge.modulate
 	identity.add_child(kind_icon)
-	identity.add_child(badge)
+	kind_icon.tooltip_text = badge.text
+	badge.queue_free()
+	var tween_name := WRITER.tween_display_name(_document_source(_operation.path), _operation)
+	var identity_label := _label(tween_name + (" · " + str(_operation.property) if not str(_operation.property).is_empty() else ""), 14)
+	identity_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	identity_label.tooltip_text = "Tween name: " + tween_name + "\nAnimated property: " + str(_operation.property)
+	identity.add_child(identity_label)
 	var method_link := LinkButton.new()
 	method_link.text = str(_operation.api) + "()  ↗"
 	method_link.add_theme_font_size_override("font_size", 17)
@@ -405,13 +413,9 @@ func _select_operation(index: int) -> void:
 	method_link.add_theme_color_override("font_color", Color("92ccef"))
 	method_link.add_theme_color_override("font_hover_color", Color("b8e3ff"))
 	method_link.pressed.connect(func(): plugin.call("open_tween_documentation", str(_operation.api), bool(_operation.helper)))
-	identity.add_child(method_link)
 	header.add_child(identity)
-	var context := _label(str(_operation.property) + " · " + str(_operation.method.name) + "() · L" + str(_operation.line), 12)
-	context.autowrap_mode = TextServer.AUTOWRAP_OFF
-	context.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	context.tooltip_text = _operation.path + "\nProperty: " + str(_operation.property)
-	header.add_child(context)
+	header.add_child(method_link)
+	method_link.tooltip_text += "\n" + _operation.path + " · " + str(_operation.method.name) + "() · L" + str(_operation.line)
 	_inspector_card(header, false)
 	if not _operation.relevant and not _operation.get("related_sequence", false):
 		inspector.add_child(_label("Runtime target: this call may involve the selected node. Source analysis cannot prove that binding.", 14))
@@ -474,7 +478,6 @@ func _select_operation(index: int) -> void:
 		field.changed.connect(func(): apply.disabled = not _operation.verified or "::" in _operation.path or not _fields.values().any(func(item): return item.dirty))
 	var move_button := _button(actions, "Move call…", "MoveUp", _open_move)
 	move_button.disabled = not _operation.verified or "::" in _operation.path
-	_button(actions, "Source", "Script", _jump_source)
 	for button in actions.get_children():
 		button.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_fit_inspector_height.call_deferred()
@@ -1190,6 +1193,7 @@ func _update_source_actions() -> void:
 	var has_source := not _source_path.is_empty() and FileAccess.file_exists(_source_path)
 	_source_save.disabled = not has_source or not _source_dirty
 	_source_discard.disabled = not has_source or not _source_dirty
+	_source_origin.disabled = not has_source
 	_source_save.tooltip_text = "Save your source edits" if _source_dirty else "No changes to save"
 	_source_discard.tooltip_text = "Reload the saved source" if _source_dirty else "No changes to discard"
 

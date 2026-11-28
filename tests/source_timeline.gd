@@ -202,6 +202,23 @@ public partial class Actor : Node2D {
  check(offset_hint.icon!=duration_hint.icon and duration_hint.icon!=wait_hint.icon,"Offset, duration and wait have distinct semantic icons")
  check(wait_hint.title=="Wait after" and "hold after" in wait_hint.help,"Interval describes waiting after effect")
  check("degrees" in visual_fields.parameter_visual("degrees","rotation_degrees","rotate_degrees").help,"Rotation parameter explains correct unit")
+ check(WRITER.tween_display_name(inline_base,inline_doc.operations[0])=="first","Inline store displays dictionary key")
+ check(WRITER.tween_display_name(source,doc.operations[0])=="tween","Native operation displays variable name")
+ var legacy_names := "extends Node2D\nvar animator := Tweenimator.new()\nfunc animate() -> void:\n var slide := animator.move_by(self, Vector2(10,0), 0.4)\n animator.store(&\"intro\", slide)\n"
+ var legacy_doc := MODEL.analyze(legacy_names,"res://legacy.gd",owner,owner)
+ check(WRITER.tween_display_name(legacy_names,legacy_doc.operations[0])=="intro","Two-line store displays registry key")
+ var step_probe := SpinBox.new()
+ step_probe.allow_greater=true
+ step_probe.allow_lesser=true
+ step_probe.step=0.001
+ step_probe.custom_arrow_step=1.0
+ step_probe.custom_arrow_round=false
+ step_probe.value=101.0
+ step_probe.value+=step_probe.custom_arrow_step
+ check(is_equal_approx(step_probe.value,102.0),"Whole-unit arrow increment")
+ step_probe.value=101.125
+ check(is_equal_approx(step_probe.value,101.125),"Decimal values retain precision")
+ step_probe.free()
  var file := FileAccess.open("res://write_test.gd",FileAccess.WRITE)
  file.store_string(source)
  file.close()

@@ -334,6 +334,25 @@ static func move_statement(source: String, operation: Dictionary, method: Dictio
 
 
 ## Selected statement plus the receiver/manager declarations that support it.
+static func tween_display_name(source: String, operation: Dictionary) -> String:
+	if operation.is_empty():
+		return "Unnamed Tween"
+	var created: Dictionary = MODEL._bindings(str(operation.statement.text))
+	var receiver := str(operation.receiver).get_slice(".", 0)
+	for statement in operation.method.statements:
+		for call in SYNTAX.calls(source, statement):
+			if call.api != "store" or call.args.size() < 2:
+				continue
+			var handle := str(call.args[1].text).strip_edges()
+			if statement.start == operation.statement.start or created.has(handle) or handle == receiver:
+				var key: Variant = MODEL.text_literal(str(call.args[0].text))
+				if key is String:
+					return str(key)
+	if not created.is_empty():
+		return str(created.keys()[0])
+	return receiver if receiver.is_valid_identifier() else "Unnamed Tween"
+
+
 static func source_highlight_lines(source: String, operation: Dictionary) -> PackedInt32Array:
 	var lines := PackedInt32Array()
 	if operation.is_empty() or source.sha256_text() != operation.get("hash", ""):

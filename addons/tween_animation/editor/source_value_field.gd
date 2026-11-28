@@ -197,6 +197,8 @@ func _rebuild_fields() -> void:
 		for index in count:
 			var input := SpinBox.new()
 			input.step = 1.0 if typeof(_value) in [TYPE_INT, TYPE_VECTOR2I, TYPE_VECTOR3I, TYPE_VECTOR4I, TYPE_RECT2I] else 0.001
+			input.custom_arrow_step = 1.0
+			input.custom_arrow_round = false
 			input.allow_greater = true
 			input.allow_lesser = true
 			input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
