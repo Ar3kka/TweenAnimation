@@ -27,7 +27,7 @@ var _node_hint: Label
 var _tween_count: Label
 var _node_summary: PanelContainer
 var graph: Control
-var inspector: VBoxContainer
+var inspector: HFlowContainer
 var source_editor: CodeEdit
 var source_panel: VBoxContainer
 var inspector_scroll: ScrollContainer
@@ -85,8 +85,7 @@ func build(editor_plugin: EditorPlugin) -> void:
 	status.modulate.a = 0.8
 	status.hide()
 	add_child(status)
-	var split := HSplitContainer.new()
-	split.split_offset = 720
+	var split := VBoxContainer.new()
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(split)
 	var timeline_body := VBoxContainer.new()
@@ -115,12 +114,14 @@ func build(editor_plugin: EditorPlugin) -> void:
 	graph.gui_input.connect(_graph_input)
 	timeline_body.add_child(graph)
 	inspector_scroll = ScrollContainer.new()
-	inspector_scroll.custom_minimum_size.x = 330
+	inspector_scroll.custom_minimum_size.y = 210
+	inspector_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inspector_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	split.add_child(inspector_scroll)
-	inspector = VBoxContainer.new()
+	inspector = HFlowContainer.new()
 	inspector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	inspector.add_theme_constant_override("separation", 10)
+	inspector.add_theme_constant_override("h_separation", 10)
+	inspector.add_theme_constant_override("v_separation", 10)
 	inspector_scroll.add_child(inspector)
 	source_panel = VBoxContainer.new()
 	add_child(source_panel)
@@ -362,6 +363,7 @@ func _select_operation(index: int) -> void:
 	_clear(inspector)
 	jump_button.disabled = false
 	var header := VBoxContainer.new()
+	header.custom_minimum_size.x = 200
 	header.add_theme_constant_override("separation", 8)
 	var managed: bool = _operation.helper
 	var receiver_name := str(_operation.receiver).get_slice(".", 0)
@@ -370,12 +372,25 @@ func _select_operation(index: int) -> void:
 		if ("Tweenimator" in str(_operation.bindings[binding]) or "tweenimator.gd" in str(_operation.bindings[binding])) and receiver_binding.begins_with(str(binding) + "."):
 			managed = true
 	var badge := _label("TWEENIMATOR" if managed else "GODOT TWEEN", 12)
-	badge.modulate.a = 0.7
-	header.add_child(badge)
+	badge.modulate = Color("72d7bb") if managed else Color("a5b7cc")
+	badge.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var identity := HBoxContainer.new()
+	identity.add_theme_constant_override("separation", 8)
+	var kind_icon := TextureRect.new()
+	kind_icon.texture = plugin.get("addon_icon") if managed else _icon("Animation")
+	kind_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	kind_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	kind_icon.custom_minimum_size = Vector2(20, 20)
+	kind_icon.modulate = badge.modulate
+	identity.add_child(kind_icon)
+	identity.add_child(badge)
+	header.add_child(identity)
 	var method_link := LinkButton.new()
 	method_link.text = str(_operation.api) + "()  ↗"
 	method_link.add_theme_font_size_override("font_size", 19)
 	method_link.tooltip_text = "Open this function's documentation"
+	method_link.add_theme_color_override("font_color", Color("92ccef"))
+	method_link.add_theme_color_override("font_hover_color", Color("b8e3ff"))
 	method_link.pressed.connect(func(): plugin.call("open_tween_documentation", str(_operation.api), bool(_operation.helper)))
 	header.add_child(method_link)
 	header.add_child(_label(_operation.path.get_file() + " · " + str(_operation.method.name) + "() · L" + str(_operation.line), 12))
@@ -392,8 +407,10 @@ func _select_operation(index: int) -> void:
 		inspector.add_child(_label("Unverified Tween/helper receiver. This call is shown for inspection; visual edits are disabled.", 14))
 	var schema: Dictionary = MODEL.schemas().get(_operation.api, {})
 	var defaults: Array = schema.get("default_args", [])
-	var parameters := VBoxContainer.new()
-	parameters.add_theme_constant_override("separation", 12)
+	var parameters := HFlowContainer.new()
+	parameters.custom_minimum_size.x = 360
+	parameters.add_theme_constant_override("h_separation", 12)
+	parameters.add_theme_constant_override("v_separation", 8)
 	_inspector_card(parameters)
 	var names: Array = _operation.names
 	for argument_index in names.size():
@@ -413,13 +430,14 @@ func _select_operation(index: int) -> void:
 			if default_index >= 0 and default_index < defaults.size():
 				sample = defaults[default_index]
 		var field = FIELD.new()
-		field.build(name + (" · seconds" if "duration" in name or name == "interval" else ""), expression, sample, _operation.method.parameters, OPTIONS.properties(selected_node), false)
+		field.build(name + (" · seconds" if "duration" in name or name == "interval" else ""), expression, sample, _operation.method.parameters, OPTIONS.properties(selected_node), false, true)
+		field.custom_minimum_size.x = 150
 		parameters.add_child(field)
 		_fields[argument_index] = field
-	var apply := _button(inspector, "Apply parameters to source", "Save", _apply_parameters)
+	var actions := VBoxContainer.new()
+	_inspector_card(actions)
+	var apply := _button(actions, "Apply values", "Save", _apply_parameters)
 	apply.disabled = not _operation.verified or "::" in _operation.path
-	var actions := HBoxContainer.new()
-	inspector.add_child(actions)
 	_button(actions, "Move call…", "MoveUp", _open_move)
 	_button(actions, "Source", "Script", _jump_source)
 	_show_source(_operation.path, _operation.line)
@@ -436,6 +454,7 @@ func _inspector_card(content: Control) -> void:
 	style.set_corner_radius_all(7)
 	style.set_content_margin_all(12)
 	panel.add_theme_stylebox_override("panel", style)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.add_child(content)
 	inspector.add_child(panel)
 
@@ -492,11 +511,16 @@ func _open_move() -> void:
 	dialog.title = "Move Tween · " + str(operation.method.name)
 	dialog.dialog_hide_on_ok = false
 	dialog.unresizable = false
+	dialog.max_size = Vector2i(1440, 760)
 	dialog.get_ok_button().text = "Move Tween"
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", 10)
 	dialog.add_child(body)
-	body.add_child(_label("Choose the new location in Original. Result updates before you save.", 14))
+	var intro := _label("Choose a location in Original; compare the Result before saving.", 14)
+	intro.autowrap_mode = TextServer.AUTOWRAP_OFF
+	intro.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	body.custom_minimum_size.x = 900
+	body.add_child(intro)
 	var picker := OptionButton.new()
 	picker.fit_to_longest_item = false
 	picker.get_popup().max_size = Vector2i(700, 320)
@@ -511,10 +535,12 @@ func _open_move() -> void:
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.custom_minimum_size.x = 430
 	columns.add_child(left)
-	left.add_child(_label("Original · choose destination", 16))
+	var original_title := _label("Original · choose destination", 16)
+	original_title.autowrap_mode = TextServer.AUTOWRAP_OFF
+	left.add_child(original_title)
 	var placement = preload("res://addons/tween_animation/editor/placement_picker.gd").new()
 	placement.build()
-	var preview_height := clampi((original.count("\n") + 3) * 22, 180, 420)
+	var preview_height := clampi((original.count("\n") + 3) * 22, 160, 360)
 	placement.editor.custom_minimum_size.y = preview_height
 	left.add_child(placement)
 	placement.configure(original, operation.method, anchors, 0)
@@ -522,7 +548,9 @@ func _open_move() -> void:
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.custom_minimum_size.x = 430
 	columns.add_child(right)
-	right.add_child(_label("Result · after moving", 16))
+	var result_title := _label("Result · after moving", 16)
+	result_title.autowrap_mode = TextServer.AUTOWRAP_OFF
+	right.add_child(result_title)
 	var result_view := CodeEdit.new()
 	result_view.editable = false
 	result_view.gutters_draw_line_numbers = true
@@ -536,6 +564,8 @@ func _open_move() -> void:
 	right.add_child(spacer)
 	right.add_child(result_view)
 	var feedback := _label("", 13)
+	feedback.autowrap_mode = TextServer.AUTOWRAP_OFF
+	feedback.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	body.add_child(feedback)
 	var refresh := func():
 		var result := WRITER.move_statement(original, operation, operation.method, anchors[picker.selected])
@@ -561,7 +591,7 @@ func _open_move() -> void:
 	dialog.canceled.connect(dialog.queue_free)
 	add_child(dialog)
 	refresh.call()
-	dialog.popup_centered_clamped(Vector2i(1060, preview_height + 220), 0.9)
+	dialog.popup_centered_clamped(Vector2i(1060, mini(preview_height + 210, 640)), 0.9)
 
 
 func _anchors(method: Dictionary) -> Array[Dictionary]:

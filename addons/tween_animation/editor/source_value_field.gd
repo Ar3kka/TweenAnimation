@@ -20,7 +20,7 @@ var _modes: Array[String] = []
 var _types := [TYPE_FLOAT, TYPE_VECTOR2, TYPE_VECTOR3, TYPE_COLOR, TYPE_BOOL, TYPE_STRING, TYPE_INT]
 
 
-func build(title: String, expression: String, sample: Variant, parameters: Array, properties: PackedStringArray, allow_relative: bool = false) -> void:
+func build(title: String, expression: String, sample: Variant, parameters: Array, properties: PackedStringArray, allow_relative: bool = false, compact: bool = false) -> void:
 	_expression = expression
 	_value = sample if sample != null else 0.0
 	var parsed := MODEL.literal(expression, sample)
@@ -46,7 +46,7 @@ func build(title: String, expression: String, sample: Variant, parameters: Array
 	add_child(heading)
 	picker = OptionButton.new()
 	picker.fit_to_longest_item = false
-	picker.custom_minimum_size.x = 220
+	picker.custom_minimum_size.x = 140 if compact else 220
 	if not expression.is_empty() and not parsed.ok:
 		_add_mode("Runtime expression · keep", "keep")
 	_add_mode("Value", "constant")
@@ -63,7 +63,7 @@ func build(title: String, expression: String, sample: Variant, parameters: Array
 	runtime_label.text = expression
 	runtime_label.clip_text = true
 	runtime_label.tooltip_text = expression
-	runtime_label.custom_minimum_size.x = 220
+	runtime_label.custom_minimum_size.x = 140 if compact else 220
 	runtime_label.add_theme_font_override("font", EditorInterface.get_base_control().get_theme_font("source", "EditorFonts"))
 	add_child(runtime_label)
 	parameter_picker = OptionButton.new()
