@@ -2,6 +2,22 @@
 extends RefCounted
 
 const ITEMS := {
+	"on_tween": {
+  "group": "Setup",
+  "title": "on_tween()",
+  "summary": "Append property-helper effects to an existing live Tween instead of creating another Tween.",
+  "code": "# animator is a shared Tweenimator; the selected target is a Node2D.\nvar start := target.position\nvar sequence := animator.move_to(target, start + Vector2(100, 0), 0.4)\n# This adapter appends to sequence, preserving its existing steps.\nvar connected := animator.on_tween(sequence)\nvar same_tween := connected.move_to(target, start + Vector2(200, 0), 0.4, 0.2)\n# same_tween and sequence are the same Godot Tween.\nanimator.store(&\"intro\", sequence)\n\n# A native Tween works too.\nvar native := create_tween()\nnative.tween_interval(0.3)\nanimator.on_tween(native).fade_to($Panel, 0.0, 0.4)\n",
+  "returns": "A new Tweenimator adapter connected to the supplied Tween; null with an error if the Tween is invalid. Property helpers on this adapter return that original Tween, not the adapter.",
+  "notes": "Use a live Tween and append before its playback finishes. Each property helper starts a sequential group via chain(), so it follows previous operations even if the sequence was parallel. Existing easing and owner are preserved. Connected property effects bypass automatic replacement, so another move on the same target does not kill the preceding move. The adapter has its own empty names dictionary: use the original manager to store or retrieve the sequence. An interval waits after the appended effect. Relative values are calculated when the helper is called, not when its delayed step starts. This adapter applies to property helpers (movement, rotation, scale, fade, size, audio and custom/shader properties); method() and create() still create new Tweens. Pausing, killing or completing the shared Tween affects every connected step.",
+  "params": {
+    "tween": "Required live Godot Tween. It may come from create_tween(), create(), a helper return value or get_tween(name). Completed/killed Tweens cannot accept new operations."
+  },
+  "targets": [
+    "Any Tween"
+  ],
+  "target_note": "Connects existing Tweens for 2D, 3D, UI, audio and property effects. Each helper retains its target restrictions.",
+  "csharp": "// _tweenimator is the GDScript runtime object; use Godot .NET.\nvar sequence = CreateTween();\nsequence.TweenInterval(0.3);\nvar connected = (GodotObject)_tweenimator.Call(\"on_tween\", sequence).AsGodotObject();\n// target, alpha, animation seconds, wait afterwards\nvar same = (Tween)connected.Call(\"fade_to\", GetNode<Control>(\"Panel\"), 0.0, 0.4, 0.2).AsGodotObject();\n_tweenimator.Call(\"store\", new StringName(\"intro\"), same);\n"
+},
 	"guide_setup": {
 		"group": "Start here",
 		"title": "Set up your Tweenimator",
@@ -47,10 +63,10 @@ const ITEMS := {
 	"guide_chains": {
 		"group": "Start here",
 		"title": "Chains, parallel groups and completion",
-		"summary": "Build sequences or parallel groups using ordinary Godot operations on the Tween returned by Tweenimator.",
+		"summary": "Use on_tween(existing) to append property helpers; use native Tween operations for explicit parallel groups.",
 		"code": "extends Node\n\nfunc _ready() -> void:\n    var animator := Tweenimator.new(self)\n    var intro := animator.create(&\"intro\", self)\n    intro.set_parallel(true)\n    intro.tween_property($Panel, \"position:x\", 100.0, 0.4)\n    intro.tween_property($Panel, \"modulate:a\", 1.0, 0.4)\n    # chain() starts the next sequential group after the parallel group.\n    intro.chain().tween_interval(0.2)\n    intro.tween_callback(func(): print(\"Intro finished\"))\n    await intro.finished\n    print(\"Continue game logic here\")\n",
 		"returns": "",
-		"notes": "Append operations before the next process frame. Tweens are sequential unless configured otherwise. Finished Tweens cannot be replayed; call a function that creates a fresh Tween. Killed Tweens do not emit finished. Replacing a named/helper effect cancels its whole Tween, including any appended steps.",
+		"notes": "on_tween(existing) returns an adapter, not a new animation. For example: animator.on_tween(intro).fade_to($Panel, 0.0, 0.4). Each connected helper starts a sequential group; set_parallel() on the original Tween controls native operations. Store the shared Tween in the original manager. Append operations before the next process frame. Tweens are sequential unless configured otherwise. Finished Tweens cannot be replayed; call a function that creates a fresh Tween. Killed Tweens do not emit finished. Replacing a named/helper effect cancels its whole Tween, including any appended steps.",
 		"params": {},
 		"targets": [
 			"Any Tween"
@@ -710,11 +726,11 @@ const SOURCE := {
 		"summary": "Enter data and choose a method location; no source typing required.",
 		"steps": [
 			"Select a scene node and choose Timeline > Add Tween.",
-			"Choose an instance method, then click a line in the read-only code preview. Select Before or After; existing code moves down. Quick locations also offers method boundaries. A node without a script can create one through the file picker.",
+			"In Location, choose Run inside method and click the source statement to insert above it. Existing code moves down. A node without a script can create one through the file picker.",
 			"Choose a property, destination binding, duration and optional wait. Offset reads current state when called; Method parameter uses gameplay input.",
 			"Join an earlier top-level Tween or create an independent one, then add the call to your selected method."
 		],
-		"notes": "Add Tween inserts a regular Godot Tween call in your script and creates its timeline entry in the same action. The entry maps the call's method, source line, parameters, and estimated timing; it is not a separate keyframe. Tweenimator is optional. The method still runs only when the game calls it.",
+		"notes": "Add Tween inserts a helper or native call according to Configuration mode and creates its timeline entry in the same action. Tweenimator mode can store the effect by name in one line or create a local Tween variable. Existing global instances and earlier Tween sequences are detected. The entry maps the call's method, source line, parameters, and estimated timing; it is not a separate keyframe. Tweenimator is optional. The method still runs only when the game calls it.",
 		"targets": [
 			"2D",
 			"3D",
@@ -734,11 +750,11 @@ const SOURCE := {
 		"summary": "Enter data and choose a method location; no source typing required.",
 		"steps": [
 			"Select a scene node and choose Timeline > Add Tween.",
-			"Choose an instance method, then click a line in the read-only code preview. Select Before or After; existing code moves down. Quick locations also offers method boundaries. A node without a script can create one through the file picker.",
+			"In Location, choose Run inside method and click the source statement to insert above it. Existing code moves down. A node without a script can create one through the file picker.",
 			"Choose a property, destination binding, duration and optional wait. Offset reads current state when called; Method parameter uses gameplay input.",
 			"Join an earlier top-level Tween or create an independent one, then add the call to your selected method."
 		],
-		"notes": "Add Tween inserts a regular Godot Tween call in your script and creates its timeline entry in the same action. The entry maps the call's method, source line, parameters, and estimated timing; it is not a separate keyframe. Tweenimator is optional. The method still runs only when the game calls it.",
+		"notes": "Add Tween inserts a helper or native call according to Configuration mode and creates its timeline entry in the same action. Tweenimator mode can store the effect by name in one line or create a local Tween variable. Existing global instances and earlier Tween sequences are detected. The entry maps the call's method, source line, parameters, and estimated timing; it is not a separate keyframe. Tweenimator is optional. The method still runs only when the game calls it.",
 		"targets": [
 			"2D",
 			"3D",

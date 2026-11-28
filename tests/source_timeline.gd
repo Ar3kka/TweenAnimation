@@ -252,6 +252,23 @@ func control() -> void:
  var key_collision_source := rename_base + "\nfunc another() -> void:\n animator.pause(&\"taken\")\n"
  var collision_doc := MODEL.analyze(key_collision_source,"res://rename.gd",owner,owner)
  check(not WRITER.rename_identity(key_collision_source,collision_doc.operations[0],"taken").ok,"Registry rename rejects referenced key collision")
+ var documentation_data = preload("res://addons/tween_animation/editor/documentation_data.gd")
+ var public_method_pattern := RegEx.new()
+ public_method_pattern.compile("(?m)^func ([A-Za-z_][A-Za-z_0-9]*)\\(")
+ var runtime_script: Script = preload("res://addons/tween_animation/src/tweenimator.gd")
+ var public_count := 0
+ for matched in public_method_pattern.search_all(runtime_script.source_code):
+  var method_name := matched.get_string(1)
+  if method_name.begins_with("_") and method_name!="_init":
+   continue
+  var key := "new" if method_name=="_init" else method_name
+  public_count+=1
+  check(documentation_data.ITEMS.has(key),"Public method has documentation: " + key)
+  if documentation_data.ITEMS.has(key):
+   var entry: Dictionary = documentation_data.ITEMS[key]
+   check(not str(entry.summary).is_empty() and not str(entry.code).is_empty() and not str(entry.csharp).is_empty(),"Public method has explanation and both code examples: " + key)
+ print("DOCUMENTED_PUBLIC_METHODS=",public_count)
+ check(documentation_data.ITEMS.on_tween.params.has("tween"),"on_tween parameter documented")
  var file := FileAccess.open("res://write_test.gd",FileAccess.WRITE)
  file.store_string(source)
  file.close()

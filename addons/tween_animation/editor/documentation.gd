@@ -12,6 +12,8 @@ var results: Label
 var scroll: ScrollContainer
 var content: VBoxContainer
 var current_key := ""
+var editor_plugin: EditorPlugin
+var selected_node: Node
 var kind_tabs: TabBar
 var visible_items: Array[int] = []
 var target_filter: OptionButton
@@ -85,6 +87,14 @@ func build() -> void:
 	_filter()
 
 
+func set_node(node: Node) -> void:
+	if node == selected_node:
+		return
+	selected_node = node
+	if content_mode == 2 and not current_key.is_empty() and is_instance_valid(content):
+		_show_entry(current_key)
+
+
 func show_function(key: String) -> void:
 	search.clear()
 	category.select(0)
@@ -98,7 +108,7 @@ func show_function(key: String) -> void:
 
 func _read_signatures() -> void:
 	var pattern := RegEx.new()
-	pattern.compile("(?m)^func ([a-z_]+)\\((.*)\\) -> ([^:]+):")
+	pattern.compile("(?m)^func ([a-z_][a-z_0-9]*)\\((.*)\\) -> ([^:]+):")
 	var runtime_script: Script = RUNTIME
 	for matched in pattern.search_all(runtime_script.get_source_code()):
 		var key := matched.get_string(1)
@@ -107,6 +117,7 @@ func _read_signatures() -> void:
 		if key == "_init":
 			key = "new"
 		if not entries.has(key):
+			push_warning("Tweenimator documentation entry missing: " + key)
 			continue
 		entries[key]["signature"] = key + "(" + matched.get_string(2) + ") → " + ("Tweenimator" if key == "new" else matched.get_string(3))
 		entries[key]["args"] = matched.get_string(2).split(",", false)
@@ -206,7 +217,9 @@ func _show_entry(key: String) -> void:
 	content.add_child(_label(str(item["summary"]), 17))
 	if content_mode == 2:
 		var practice = preload("res://addons/tween_animation/editor/source_walkthrough.gd").new()
+		practice.editor_plugin = editor_plugin
 		practice.build()
+		practice.set_node(selected_node)
 		var target_mode := 1 if target_filter.get_item_text(target_filter.selected) == "3D" else (2 if target_filter.get_item_text(target_filter.selected) == "UI" else 0)
 		practice.configure(target_mode, item.get("source_phase", 1))
 		content.add_child(practice)

@@ -89,6 +89,7 @@ func _build_ui() -> void:
 	code_timeline.build(self)
 	timeline_scroll.add_child(code_timeline)
 	var documentation := preload("res://addons/tween_animation/editor/documentation.gd").new()
+	documentation.editor_plugin = self
 	documentation.build()
 	tabs.add_child(documentation)
 	tabs.set_tab_icon(0, _editor_icon("Node"))
@@ -135,6 +136,8 @@ func _selection_changed() -> void:
 	code_timeline.set_node(selected)
 	if is_instance_valid(tabs) and tabs.get_tab_count() > 0:
 		tabs.get_child(0).call("set_node", selected)
+		if tabs.get_tab_count() > 2:
+			tabs.get_child(2).call("set_node", selected)
 
 
 func _set_content_mode(index: int) -> void:
