@@ -66,7 +66,7 @@ var _new_anchors: Array[Dictionary] = []
 func build(editor_plugin: EditorPlugin) -> void:
 	plugin = editor_plugin
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_theme_constant_override("separation", 12)
+	add_theme_constant_override("separation", 8)
 	var toolbar := HBoxContainer.new()
 	toolbar.add_theme_constant_override("separation", 8)
 	add_child(toolbar)
@@ -119,7 +119,7 @@ func build(editor_plugin: EditorPlugin) -> void:
 	graph.gui_input.connect(_graph_input)
 	timeline_body.add_child(graph)
 	inspector_scroll = ScrollContainer.new()
-	inspector_scroll.custom_minimum_size.y = 210
+	inspector_scroll.custom_minimum_size.y = 100
 	inspector_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inspector_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	split.add_child(inspector_scroll)
@@ -128,6 +128,7 @@ func build(editor_plugin: EditorPlugin) -> void:
 	inspector.add_theme_constant_override("h_separation", 10)
 	inspector.add_theme_constant_override("v_separation", 10)
 	inspector_scroll.add_child(inspector)
+	inspector.resized.connect(_fit_inspector_height)
 	source_panel = VBoxContainer.new()
 	source_panel.add_theme_constant_override("separation", 8)
 	_source_frame = PanelContainer.new()
@@ -398,21 +399,21 @@ func _select_operation(index: int) -> void:
 	kind_icon.modulate = badge.modulate
 	identity.add_child(kind_icon)
 	identity.add_child(badge)
-	header.add_child(identity)
 	var method_link := LinkButton.new()
 	method_link.text = str(_operation.api) + "()  ↗"
-	method_link.add_theme_font_size_override("font_size", 19)
+	method_link.add_theme_font_size_override("font_size", 17)
 	method_link.tooltip_text = "Open this function's documentation"
 	method_link.add_theme_color_override("font_color", Color("92ccef"))
 	method_link.add_theme_color_override("font_hover_color", Color("b8e3ff"))
 	method_link.pressed.connect(func(): plugin.call("open_tween_documentation", str(_operation.api), bool(_operation.helper)))
-	header.add_child(method_link)
-	header.add_child(_label(_operation.path.get_file() + " · " + str(_operation.method.name) + "() · L" + str(_operation.line), 12))
+	identity.add_child(method_link)
+	header.add_child(identity)
+	var context := _label(str(_operation.property) + " · " + str(_operation.method.name) + "() · L" + str(_operation.line), 12)
+	context.autowrap_mode = TextServer.AUTOWRAP_OFF
+	context.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	context.tooltip_text = _operation.path + "\nProperty: " + str(_operation.property)
+	header.add_child(context)
 	_inspector_card(header)
-	if not str(_operation.property).is_empty():
-		var property_label := _label(str(_operation.property), 14)
-		property_label.tooltip_text = "Animated property"
-		header.add_child(property_label)
 	if not _operation.relevant and not _operation.get("related_sequence", false):
 		inspector.add_child(_label("Runtime target: this call may involve the selected node. Source analysis cannot prove that binding.", 14))
 	if _operation.start == null:
@@ -445,11 +446,15 @@ func _select_operation(index: int) -> void:
 				sample = defaults[default_index]
 		var field = FIELD.new()
 		field.build(name + (" · seconds" if "duration" in name or name == "interval" else ""), expression, sample, _operation.method.parameters, OPTIONS.properties(selected_node), false, true)
-		field.custom_minimum_size.x = 150
+		field.set_parameter_context(name, str(_operation.property), str(_operation.api))
+		field.custom_minimum_size.x = 140
 		parameters.add_child(field)
 		_fields[argument_index] = field
 	var actions := VBoxContainer.new()
-	_inspector_card(actions)
+	actions.custom_minimum_size.x = 140
+	actions.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	actions.add_theme_constant_override("separation", 4)
+	inspector.add_child(actions)
 	var apply := _button(actions, "Apply values", "Save", _apply_parameters)
 	apply.disabled = true
 	for field in _fields.values():
@@ -457,8 +462,19 @@ func _select_operation(index: int) -> void:
 	var move_button := _button(actions, "Move call…", "MoveUp", _open_move)
 	move_button.disabled = not _operation.verified or "::" in _operation.path
 	_button(actions, "Source", "Script", _jump_source)
+	for button in actions.get_children():
+		button.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_fit_inspector_height.call_deferred()
 	_show_source(_operation.path, _operation.line)
 	graph.queue_redraw()
+
+
+func _fit_inspector_height() -> void:
+	if not is_instance_valid(inspector):
+		return
+	var height := clampf(inspector.get_combined_minimum_size().y, 80, 250)
+	if not is_equal_approx(inspector_scroll.custom_minimum_size.y, height):
+		inspector_scroll.custom_minimum_size.y = height
 
 
 func _inspector_card(content: Control) -> void:
@@ -469,7 +485,7 @@ func _inspector_card(content: Control) -> void:
 	style.border_color = editor.get_theme_color("font_color", "Label") * Color(1, 1, 1, 0.12)
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(7)
-	style.set_content_margin_all(12)
+	style.set_content_margin_all(10)
 	panel.add_theme_stylebox_override("panel", style)
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.add_child(content)

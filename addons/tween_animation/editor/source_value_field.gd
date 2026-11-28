@@ -6,6 +6,8 @@ signal changed
 
 const MODEL = preload("res://addons/tween_animation/editor/tween_source.gd")
 const WRITER = preload("res://addons/tween_animation/editor/tween_source_writer.gd")
+var _parameter_icon: TextureRect
+var _parameter_label: Label
 var picker: OptionButton
 var fields: GridContainer
 var runtime_label: Label
@@ -28,7 +30,14 @@ func build(title: String, expression: String, sample: Variant, parameters: Array
 		_value = parsed.value
 	add_theme_constant_override("separation", 5)
 	var heading := HBoxContainer.new()
+	_parameter_icon = TextureRect.new()
+	_parameter_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_parameter_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_parameter_icon.custom_minimum_size = Vector2(16, 16)
+	_parameter_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	heading.add_child(_parameter_icon)
 	var label := Label.new()
+	_parameter_label = label
 	label.text = title
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.add_child(label)
@@ -85,6 +94,70 @@ func build(title: String, expression: String, sample: Variant, parameters: Array
 	add_child(fields)
 	_rebuild_fields()
 	_sync_mode()
+	set_parameter_context(title.get_slice(" ·", 0).to_lower(), "", "")
+
+
+func set_parameter_context(parameter: String, property: String, api: String) -> void:
+	var spec := parameter_visual(parameter, property, api)
+	var editor := EditorInterface.get_base_control()
+	_parameter_icon.texture = editor.get_theme_icon(spec.icon if editor.has_theme_icon(spec.icon, "EditorIcons") else "Edit", "EditorIcons")
+	_parameter_icon.modulate = spec.color
+	_parameter_icon.tooltip_text = spec.help
+	_parameter_label.text = spec.title
+	_parameter_label.tooltip_text = spec.help
+	tooltip_text = spec.help
+	if parameter in ["radians", "degrees", "alpha", "decibels", "distance", "duration", "interval"]:
+		for input in fields.get_children():
+			if input is SpinBox:
+				input.suffix = "s" if parameter in ["duration", "interval"] else ("°" if parameter == "degrees" else ("rad" if parameter == "radians" else ("dB" if parameter == "decibels" else "")))
+
+
+static func parameter_visual(parameter: String, property: String, api: String) -> Dictionary:
+	var title := parameter.capitalize()
+	var icon := "Edit"
+	var color := Color("92ccef")
+	var help := "Argument " + parameter + (" of " + api + "()" if not api.is_empty() else "")
+	if "duration" in parameter:
+		icon = "Timer"
+		color = Color("91c7ed")
+		title = "Duration"
+		help = "Animation duration in seconds. Controls how long this effect takes."
+	elif parameter == "interval":
+		icon = "Pause"
+		color = Color("e4bf79")
+		title = "Wait after"
+		help = "Seconds to hold after the effect before the next sequential step. Zero means no wait."
+	elif parameter in ["offset", "distance"] or property.begins_with("position"):
+		icon = "MoveRight" if parameter == "offset" else "ToolMove"
+		color = Color("87c9ef")
+		title = "Move offset" if parameter == "offset" else ("Distance" if parameter == "distance" else "Position")
+		help = "Relative movement added to the current position; X/Y for 2D and UI, X/Y/Z for 3D." if parameter == "offset" else "Movement in parent coordinates: pixels for 2D/UI, scene units for 3D."
+	elif parameter in ["radians", "degrees"] or "rotation" in property:
+		icon = "ToolRotate"
+		color = Color("c3a4e8")
+		title = "Rotation"
+		help = "Destination angle in degrees." if parameter == "degrees" or "degrees" in property else "Destination angle in radians; PI is half a turn."
+	elif "scale" in property:
+		icon = "ToolScale"
+		color = Color("9ed6ac")
+		title = "Scale"
+		help = "Scale multiplier: 1 is the original size, 2 is twice as large."
+	elif parameter == "alpha" or property.ends_with(":a"):
+		icon = "GuiVisibilityVisible"
+		color = Color("9ed6ac")
+		title = "Opacity"
+		help = "Opacity from 0 (transparent) to 1 (opaque)."
+	elif parameter == "decibels":
+		icon = "AudioStreamPlayer"
+		color = Color("e4bf79")
+		title = "Volume"
+		help = "Volume in decibels; 0 dB is normal level, negative values are quieter."
+	elif parameter == "loops":
+		icon = "Loop"
+		color = Color("c3a4e8")
+		title = "Repeats"
+		help = "Number of repetitions; refer to this method's documentation for zero semantics."
+	return {"title": title, "icon": icon, "color": color, "help": help}
 
 
 func _add_mode(label: String, mode: String) -> void:
