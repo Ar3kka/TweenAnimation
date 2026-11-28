@@ -495,7 +495,6 @@ func _select_operation(index: int) -> void:
 	property_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	property_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	property_label.tooltip_text = "Animated property" + (" on " + str(_operation.target.name) if is_instance_valid(_operation.target) else " · runtime target")
-	header.add_child(property_label)
 	var method_link := LinkButton.new()
 	method_link.text = str(_operation.api) + "()  ↗"
 	method_link.add_theme_font_size_override("font_size", 17)
@@ -504,15 +503,32 @@ func _select_operation(index: int) -> void:
 	method_link.add_theme_color_override("font_hover_color", Color("b8e3ff"))
 	method_link.pressed.connect(func(): plugin.call("open_tween_documentation", str(_operation.api), bool(_operation.helper)))
 	header.add_child(identity)
-	header.add_child(method_link)
+	var metadata := HFlowContainer.new()
+	metadata.add_theme_constant_override("h_separation", 8)
+	metadata.add_theme_constant_override("v_separation", 2)
+	metadata.add_child(method_link)
+	property_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	metadata.add_child(property_label)
+	header.add_child(metadata)
 	method_link.tooltip_text += "\n" + _operation.path + " · " + str(_operation.method.name) + "() · L" + str(_operation.line)
 	_inspector_card(header, false)
+	var notices := PackedStringArray()
+	var explanations := PackedStringArray()
 	if not _operation.relevant and not _operation.get("related_sequence", false):
-		header.add_child(_detail_notice("Possible target match", "Source analysis cannot prove the target binding."))
+		notices.append("Possible target match")
+		explanations.append("Source analysis cannot prove the target binding.")
 	if _operation.start == null:
-		header.add_child(_detail_notice("Runtime timing", "Computed values or control flow prevent an exact start time."))
+		notices.append("Runtime timing")
+		explanations.append("Computed values or control flow prevent an exact start time.")
 	if not _operation.verified:
-		header.add_child(_detail_notice("Read-only · unverified receiver", "Visual edits are disabled until the Tween/helper receiver can be verified."))
+		notices.append("Read-only · unverified receiver")
+		explanations.append("Visual edits are disabled until the Tween/helper receiver can be verified.")
+	if not notices.is_empty():
+		var notice := _detail_notice(" · ".join(notices), "\n".join(explanations))
+		notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		notice.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		notice.custom_minimum_size.x = 200
+		header.add_child(notice)
 	var schema: Dictionary = MODEL.schemas().get(_operation.api, {})
 	var defaults: Array = schema.get("default_args", [])
 	var parameters := GridContainer.new()
@@ -522,14 +538,30 @@ func _select_operation(index: int) -> void:
 	parameters.add_theme_constant_override("v_separation", 6)
 	parameters.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inspector.add_child(parameters)
+	var actions := BoxContainer.new()
+	actions.vertical = true
 	var fit_parameters := func():
 		var cell_width := 160.0
 		for cell in parameters.get_children():
 			cell_width = maxf(cell_width, cell.get_combined_minimum_size().x)
 		var available := inspector_scroll.size.x - inspector.get_theme_constant("separation") * maxi(0, inspector.get_child_count() - 1)
+		var identity_height := 0.0
 		for sibling in inspector.get_children():
-			if sibling != parameters:
+			if sibling != parameters and sibling != actions:
 				available -= sibling.get_combined_minimum_size().x
+				identity_height = maxf(identity_height, sibling.get_combined_minimum_size().y)
+		var horizontal_width := 4.0 * maxi(0, actions.get_child_count() - 1)
+		var vertical_width := 140.0
+		var button_height := 0.0
+		for button in actions.get_children():
+			horizontal_width += button.get_combined_minimum_size().x
+			vertical_width = maxf(vertical_width, button.get_combined_minimum_size().x)
+			button_height = maxf(button_height, button.get_combined_minimum_size().y)
+		var cell_height := 0.0
+		for cell in parameters.get_children():
+			cell_height = maxf(cell_height, cell.get_combined_minimum_size().y)
+		actions.vertical = not prefer_horizontal_actions(available, cell_width, cell_height, parameters.get_child_count(), horizontal_width, vertical_width, button_height, actions.get_child_count(), identity_height)
+		available -= vertical_width if actions.vertical else horizontal_width
 		parameters.custom_minimum_size.x = cell_width
 		var columns := clampi(int((available + 6.0) / (cell_width + 6.0)), 1, mini(4, maxi(1, parameters.get_child_count())))
 		if parameters.columns != columns:
@@ -576,7 +608,6 @@ func _select_operation(index: int) -> void:
 		parameters.add_child(value_panel)
 		_fields[argument_index] = field
 	fit_parameters.call_deferred()
-	var actions := VBoxContainer.new()
 	actions.custom_minimum_size.x = 140
 	actions.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	actions.add_theme_constant_override("separation", 4)
@@ -592,6 +623,20 @@ func _select_operation(index: int) -> void:
 	_fit_inspector_height.call_deferred()
 	_show_source(_operation.path, _operation.line)
 	graph.queue_redraw()
+
+
+static func prefer_horizontal_actions(available: float, cell_width: float, cell_height: float, count: int, horizontal_width: float, vertical_width: float, button_height: float, button_count: int, identity_height: float) -> bool:
+	if count == 0:
+		return available >= horizontal_width
+	if available - horizontal_width < cell_width:
+		return false
+	var horizontal_columns := maxi(1, mini(count, int((available - horizontal_width + 6.0) / (cell_width + 6.0))))
+	var vertical_columns := maxi(1, mini(count, int((available - vertical_width + 6.0) / (cell_width + 6.0))))
+	var horizontal_rows := ceili(float(count) / horizontal_columns)
+	var vertical_rows := ceili(float(count) / vertical_columns)
+	var horizontal_height := maxf(identity_height, maxf(button_height, horizontal_rows * (cell_height + 6.0) - 6.0))
+	var vertical_height := maxf(identity_height, maxf(button_count * (button_height + 4.0) - 4.0, vertical_rows * (cell_height + 6.0) - 6.0))
+	return horizontal_height <= vertical_height
 
 
 func _detail_notice(title: String, explanation: String) -> Label:

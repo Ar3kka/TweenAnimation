@@ -321,6 +321,8 @@ func control() -> void:
  var bar_rect: Rect2 = timeline_script.effect_rect(51.0,210.0,120.0)
  check(is_equal_approx(bar_rect.position.y-47.0,7.0) and is_equal_approx(109.0-bar_rect.end.y,7.0),"Tween bar has equal seven-pixel lane margins")
  check(is_equal_approx(bar_rect.get_center().y,78.0),"Connection endpoints align with taller bar center")
+ check(timeline_script.prefer_horizontal_actions(800,220,42,2,240,140,32,2,90),"Actions share a row when it fits without making details taller")
+ check(not timeline_script.prefer_horizontal_actions(350,220,42,2,240,140,32,2,90),"Actions stack at constrained widths")
  var file := FileAccess.open("res://write_test.gd",FileAccess.WRITE)
  file.store_string(source)
  file.close()
