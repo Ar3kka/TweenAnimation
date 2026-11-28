@@ -16,6 +16,8 @@ var property_picker: OptionButton
 var type_picker: OptionButton
 var dirty := false
 var _expression := ""
+var _parameter := ""
+var _property := ""
 var _components := PackedFloat64Array()
 var _value: Variant
 var _modes: Array[String] = []
@@ -98,6 +100,9 @@ func build(title: String, expression: String, sample: Variant, parameters: Array
 
 
 func set_parameter_context(parameter: String, property: String, api: String) -> void:
+	_parameter = parameter
+	_property = property
+	_update_numeric_steps()
 	var spec := parameter_visual(parameter, property, api)
 	var editor := EditorInterface.get_base_control()
 	_parameter_icon.texture = editor.get_theme_icon(spec.icon if editor.has_theme_icon(spec.icon, "EditorIcons") else "Edit", "EditorIcons")
@@ -110,6 +115,31 @@ func set_parameter_context(parameter: String, property: String, api: String) -> 
 		for input in fields.get_children():
 			if input is SpinBox:
 				input.suffix = "s" if parameter in ["duration", "interval"] else ("°" if parameter == "degrees" else ("rad" if parameter == "radians" else ("dB" if parameter == "decibels" else "")))
+
+
+## Arrow steps follow the value's meaning and magnitude; typed precision is separate.
+static func arrow_increment(parameter: String, property: String, value: float, integer: bool = false) -> float:
+	if integer or parameter in ["loops", "transition"]:
+		return 1.0
+	var magnitude := absf(value)
+	if "duration" in parameter or "interval" in parameter or "wait" in parameter:
+		return 1.0 if magnitude >= 10.0 else (0.01 if magnitude > 0.0 and magnitude < 0.1 else 0.1)
+	if parameter == "alpha" or property.ends_with(":a") or "opacity" in parameter:
+		return 0.05
+	if parameter in ["amount", "strength", "radians"] or "scale" in property or ("rotation" in property and not "degrees" in property):
+		return 0.05 if magnitude < 1.0 else 0.1
+	if parameter == "degrees" or "degrees" in property or parameter == "decibels":
+		return 1.0
+	return 1.0 if magnitude >= 10.0 or is_zero_approx(magnitude) else (0.01 if magnitude < 0.1 else 0.1)
+
+
+func _update_numeric_steps() -> void:
+	if not is_instance_valid(fields):
+		return
+	var integer := typeof(_value) in [TYPE_INT, TYPE_VECTOR2I, TYPE_VECTOR3I, TYPE_VECTOR4I, TYPE_RECT2I]
+	for input in fields.get_children():
+		if input is SpinBox:
+			input.custom_arrow_step = arrow_increment(_parameter, _property, input.value, integer)
 
 
 static func parameter_visual(parameter: String, property: String, api: String) -> Dictionary:
@@ -216,6 +246,7 @@ func _rebuild_fields() -> void:
 						_value = parsed.value
 				else:
 					_value = int(value) if _value is int else value
+				_update_numeric_steps()
 				_mark_dirty()
 			)
 			fields.add_child(input)
@@ -236,6 +267,8 @@ func _rebuild_fields() -> void:
 		note.text = "Complex value preserved. Use a matching method parameter or node property."
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		fields.add_child(note)
+
+	_update_numeric_steps()
 
 
 func data() -> Dictionary:

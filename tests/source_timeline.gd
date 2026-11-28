@@ -219,6 +219,11 @@ public partial class Actor : Node2D {
  step_probe.value=101.125
  check(is_equal_approx(step_probe.value,101.125),"Decimal values retain precision")
  step_probe.free()
+ check(is_equal_approx(visual_fields.arrow_increment("duration","position",1.4),0.1),"Short durations step in tenths")
+ check(is_equal_approx(visual_fields.arrow_increment("offset","position",101.0),1.0),"Large movement steps by whole units")
+ check(is_equal_approx(visual_fields.arrow_increment("interval","",0.0),0.1),"Zero wait starts with decimal increments")
+ check(is_equal_approx(visual_fields.arrow_increment("alpha","modulate:a",0.5),0.05),"Opacity uses fine increments")
+ check(is_equal_approx(visual_fields.arrow_increment("loops","",2.0,true),1.0),"Integer parameters keep integer increments")
  var file := FileAccess.open("res://write_test.gd",FileAccess.WRITE)
  file.store_string(source)
  file.close()

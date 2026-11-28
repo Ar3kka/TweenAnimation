@@ -934,6 +934,7 @@ func _new_key_fields(container: BoxContainer) -> void:
 			sample = Vector3(1, 0, 0) if sample is Vector3 else Vector2(100, 0)
 		field.build({"value": "Destination / offset", "duration": "Animation duration · seconds", "interval": "Wait after animation · seconds"}[name], "", sample if name == "value" else (0.4 if name == "duration" else 0.0), _new_method.parameters, OPTIONS.properties(selected_node), name == "value")
 		field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		field.set_parameter_context("offset" if name == "value" and property == "position" else name, property, "")
 		container.add_child(field)
 		_new_fields[name] = field
 		field.changed.connect(_refresh_generated_preview)
