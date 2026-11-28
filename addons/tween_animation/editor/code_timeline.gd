@@ -41,7 +41,6 @@ var _source_dirty := false
 var _source_snapshot := ""
 var _source_save: Button
 var _source_discard: Button
-var _source_open: Button
 var _busy := false
 var _last_write_ok := false
 var _span := 1.0
@@ -143,9 +142,9 @@ func build(editor_plugin: EditorPlugin) -> void:
 	source_panel.add_child(source_tools)
 	_source_save = _button(source_tools, "Save draft", "Save", _save_source_draft)
 	_source_discard = _button(source_tools, "Discard draft", "Reload", _discard_source_draft)
-	_source_open = _button(source_tools, "Open in script editor", "Script", _open_in_editor)
 	source_editor = CodeEdit.new()
-	source_editor.custom_minimum_size.y = 330
+	source_editor.custom_minimum_size.y = 110
+	source_editor.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	source_editor.gutters_draw_line_numbers = true
 	source_editor.text_changed.connect(_source_text_changed)
 	source_panel.add_child(source_editor)
@@ -413,7 +412,7 @@ func _select_operation(index: int) -> void:
 	context.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	context.tooltip_text = _operation.path + "\nProperty: " + str(_operation.property)
 	header.add_child(context)
-	_inspector_card(header)
+	_inspector_card(header, false)
 	if not _operation.relevant and not _operation.get("related_sequence", false):
 		inspector.add_child(_label("Runtime target: this call may involve the selected node. Source analysis cannot prove that binding.", 14))
 	if _operation.start == null:
@@ -426,7 +425,8 @@ func _select_operation(index: int) -> void:
 	parameters.custom_minimum_size.x = 360
 	parameters.add_theme_constant_override("h_separation", 12)
 	parameters.add_theme_constant_override("v_separation", 8)
-	_inspector_card(parameters)
+	parameters.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inspector.add_child(parameters)
 	var names: Array = _operation.names
 	for argument_index in names.size():
 		var name := str(names[argument_index])
@@ -448,7 +448,20 @@ func _select_operation(index: int) -> void:
 		field.build(name + (" · seconds" if "duration" in name or name == "interval" else ""), expression, sample, _operation.method.parameters, OPTIONS.properties(selected_node), false, true)
 		field.set_parameter_context(name, str(_operation.property), str(_operation.api))
 		field.custom_minimum_size.x = 140
-		parameters.add_child(field)
+		var value_panel := PanelContainer.new()
+		var value_style := StyleBoxFlat.new()
+		var editor := EditorInterface.get_base_control()
+		value_style.bg_color = editor.get_theme_color("dark_color_1", "Editor")
+		value_style.border_color = editor.get_theme_color("font_color", "Label") * Color(1, 1, 1, 0.15)
+		value_style.set_border_width_all(1)
+		value_style.set_corner_radius_all(6)
+		value_style.set_content_margin_all(10)
+		value_panel.add_theme_stylebox_override("panel", value_style)
+		value_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		field.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		value_panel.add_child(field)
+		parameters.add_child(value_panel)
 		_fields[argument_index] = field
 	var actions := VBoxContainer.new()
 	actions.custom_minimum_size.x = 140
@@ -477,7 +490,7 @@ func _fit_inspector_height() -> void:
 		inspector_scroll.custom_minimum_size.y = height
 
 
-func _inspector_card(content: Control) -> void:
+func _inspector_card(content: Control, expand: bool = true) -> void:
 	var panel := PanelContainer.new()
 	var editor := EditorInterface.get_base_control()
 	var style := StyleBoxFlat.new()
@@ -487,7 +500,7 @@ func _inspector_card(content: Control) -> void:
 	style.set_corner_radius_all(7)
 	style.set_content_margin_all(10)
 	panel.add_theme_stylebox_override("panel", style)
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL if expand else Control.SIZE_SHRINK_BEGIN
 	panel.add_child(content)
 	inspector.add_child(panel)
 
@@ -1150,6 +1163,7 @@ func _show_source(path: String, line: int) -> void:
 		source_editor.text = _source_snapshot
 		_source_dirty = false
 	_source_path = path
+	_fit_source_height()
 	_update_source_actions()
 	_highlight_selected_source()
 	_source_frame.visible = mode != 2
@@ -1159,7 +1173,14 @@ func _show_source(path: String, line: int) -> void:
 		_message("This source is " + ("C#" if MODEL.language(path) == "cs" else "GDScript") + ". The content preference does not translate project scripts.")
 
 
+func _fit_source_height() -> void:
+	var lines := maxi(1, source_editor.text.strip_edges(false, true).count("\n") + 1)
+	var desired := lines * source_editor.get_line_height() + 30
+	source_editor.custom_minimum_size.y = clampi(desired, 110, 420)
+
+
 func _source_text_changed() -> void:
+	_fit_source_height()
 	_source_dirty = source_editor.text != _source_snapshot
 	_update_source_actions()
 	_highlight_selected_source()
@@ -1169,7 +1190,6 @@ func _update_source_actions() -> void:
 	var has_source := not _source_path.is_empty() and FileAccess.file_exists(_source_path)
 	_source_save.disabled = not has_source or not _source_dirty
 	_source_discard.disabled = not has_source or not _source_dirty
-	_source_open.disabled = not has_source
 	_source_save.tooltip_text = "Save your source edits" if _source_dirty else "No changes to save"
 	_source_discard.tooltip_text = "Reload the saved source" if _source_dirty else "No changes to discard"
 
