@@ -140,9 +140,14 @@ func _channel(target: Object, property: NodePath) -> String:
 
 ## Append helper effects to an existing live Tween. The returned adapter shares
 ## its sequence; it does not replace active effects or create another Tween.
-func on_tween(tween: Tween) -> Tweenimator:
+func on_tween(tween: Variant) -> Tweenimator:
+	if tween is StringName:
+		tween = get_tween(tween)
+	elif not tween is Tween:
+		push_error("on_tween(): pass a live Tween or a StringName registry key.")
+		return null
 	if not is_instance_valid(tween) or not tween.is_valid():
-		push_error("on_tween() needs a live Tween; completed Tweens cannot be reused.")
+		push_error("on_tween(): no live Tween found; check the key or recreate a completed/killed Tween.")
 		return null
 	var adapter := Tweenimator.new(node, transition_type)
 	adapter.ease_type = ease_type

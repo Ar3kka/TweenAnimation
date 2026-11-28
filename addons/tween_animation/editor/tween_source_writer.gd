@@ -182,7 +182,7 @@ static func previous_tween(source: String, method: Dictionary, offset: int) -> D
 			var name: Variant = MODEL.text_literal(str(call.args[0].text))
 			if name is String:
 				var expression := manager_name + ".get_tween(&" + JSON.stringify(name) + ")" if method.language == "gd" else "((Tween)" + manager_name + '.Call("get_tween", new StringName(' + JSON.stringify(name) + ')).AsGodotObject())'
-				result = {"expression": expression, "statement": statement.start}
+				result = {"expression": expression, "statement": statement.start, "manager": manager_name, "key": name}
 	return result
 
 
@@ -210,8 +210,10 @@ static func insert_property(source: String, method: Dictionary, anchor: Dictiona
 				if assigned:
 					receiver = assigned.get_string(1)
 	var previous_receiver := receiver
+	var previous_info := {}
 	if sequence == "auto" and not manager.is_empty():
-		previous_receiver = str(previous_tween(source, method, int(place.offset)).get("expression", ""))
+		previous_info = previous_tween(source, method, int(place.offset))
+		previous_receiver = str(previous_info.get("expression", ""))
 		receiver = ""
 	var declarations := ""
 	if receiver.is_empty():
@@ -290,6 +292,8 @@ static func insert_property(source: String, method: Dictionary, anchor: Dictiona
 			args += (", -1" if api == "custom" else "") + ", " + resolved_interval.text
 		var effect_instance := helper_instance
 		if sequence == "auto" and not previous_receiver.is_empty():
+			if previous_info.get("manager", "") == helper_instance and previous_info.has("key"):
+				previous_receiver = encode(StringName(previous_info.key), method.language)
 			effect_instance = helper_instance + ".on_tween(" + previous_receiver + ")" if method.language == "gd" else "((Godot.GodotObject)" + helper_instance + '.Call("on_tween", ' + previous_receiver + ').AsGodotObject())'
 		if method.language == "gd":
 			var effect_call := effect_instance + "." + api + "(" + args + ")"
@@ -370,7 +374,7 @@ static func _key_sites(source: String, manager: String, method: Dictionary) -> A
 				if api == "call" and not call.args.is_empty():
 					api = str(MODEL.text_literal(str(call.args[0].text)))
 					index = 1
-				if api not in ["store", "create", "get_tween", "has_tween", "pause", "resume", "stop_named", "release"] or call.args.size() <= index:
+				if api not in ["store", "create", "get_tween", "has_tween", "pause", "resume", "stop_named", "release", "on_tween"] or call.args.size() <= index:
 					continue
 				var arg: Dictionary = call.args[index]
 				var key: Variant = _registry_key(str(arg.text))

@@ -236,3 +236,16 @@ These edits use the source conflict checks and Undo/Redo. Dynamic keys, aliases,
 member-variable refactors and references from other scripts require a wider code
 review; they cannot be inferred reliably by this editor. New stored Tweens are
 also checked for literal-key collisions before their code is generated.
+
+
+`on_tween(tween: Variant)` also accepts a stored StringName key:
+
+```gdscript
+tweenimator.store(&"intro", tweenimator.move_by(self, Vector2(50, 0), 0.4))
+tweenimator.on_tween(&"intro").fade_to($Panel, 0.0, 0.3)
+```
+
+A Tween reference works as before. StringName inputs are resolved in the receiving
+Tweenimator's dictionary. Missing/finished/killed names, null, plain Strings and
+unrelated types return null and report a validation error. Use `&"intro"`, not
+`"intro"`, for a named lookup. C# uses `new StringName("intro")` through `Call()`.
