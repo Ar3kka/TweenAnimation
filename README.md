@@ -274,3 +274,20 @@ the same numeric safety guard to the baseline to isolate analysis speed.
 Reproduce parser comparisons with `tests/compare_performance.ps1 -Godot <exe>
 -ProjectScripts <scripts-directory>`. The tool reads script text and runs in a
 temporary project; it does not open or modify the game project.
+
+
+### Reading sequence relationships
+
+Timeline lanes show each call's handle or registry key, its method/source line,
+and the origin of its Tween. A diamond marks a factory/helper-created sequence;
+a hollow circle marks an external or unknown origin. Arrow connectors show
+preceding steps; connected `on_tween()` helpers share the parent's timing and
+parallel branches are labeled separately. Hover lanes for origin and connection
+information. Unresolved names or external Tweens retain runtime-dependent timing.
+Related calls on other nodes in the same recognized sequence are included so the
+connection remains understandable when the selected node is only part of a chain.
+
+The bottom details tray wraps parameter cards within its available width.
+Runtime/verification notices stay in the identity card rather than competing
+with fields for a narrow column. The headless editor layout probe checks the
+shader-parameter case, readable label widths and the move dialog height bound.

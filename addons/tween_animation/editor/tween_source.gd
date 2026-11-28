@@ -151,6 +151,36 @@ static func _blank(text: String) -> String:
 	return result
 
 
+static func _key_value(text: String) -> Variant:
+	var value := text.strip_edges()
+	if value.begins_with("new StringName(") or value.begins_with("new Godot.StringName("):
+		value = value.substr(value.find("(") + 1).trim_suffix(")")
+	return text_literal(value)
+
+static func _sequence_reference(expression: String, aliases: Dictionary, registry: Dictionary) -> String:
+	var value := expression.strip_edges()
+	if aliases.has(value):
+		return str(aliases[value])
+	for call in SYNTAX.calls(value, {"start": 0, "end": value.length()}):
+		var key_index := 1 if call.api == "call" else 0
+		var api := str(text_literal(str(call.args[0].text))) if key_index == 1 and not call.args.is_empty() else str(call.api)
+		if api == "get_tween" and call.args.size() > key_index:
+			var key: Variant = _key_value(str(call.args[key_index].text))
+			return str(registry.get(str(call.receiver) + ":" + str(key), "")) if key is String else ""
+	return ""
+
+static func _connection(receiver: String, bindings: Dictionary, aliases: Dictionary, registry: Dictionary) -> Dictionary:
+	var expression := receiver if "on_tween" in receiver else str(bindings.get(_root_receiver(receiver), ""))
+	for call in SYNTAX.calls(expression, {"start": 0, "end": expression.length()}):
+		var key_index := 1 if call.api == "call" else 0
+		var api := str(text_literal(str(call.args[0].text))) if key_index == 1 and not call.args.is_empty() else str(call.api)
+		if api == "on_tween" and call.args.size() > key_index:
+			var argument := str(call.args[key_index].text)
+			var key: Variant = _key_value(argument)
+			var sequence := str(registry.get(str(call.receiver) + ":" + str(key), "")) if key is String else _sequence_reference(argument, aliases, registry)
+			return {"connected": true, "sequence": sequence, "reference": argument, "manager": str(call.receiver)}
+	return {"connected": false, "sequence": "", "reference": "", "manager": ""}
+
 static func analyze(source: String, path: String, owner: Node, selected: Node) -> Dictionary:
 	var lang := language(path)
 	var masked := SYNTAX.mask(source)
@@ -169,6 +199,9 @@ static func analyze(source: String, path: String, owner: Node, selected: Node) -
 		method.statements = SYNTAX.statements(source, method, masked)
 		var bindings := global_bindings.duplicate()
 		var groups := {}
+		var aliases := {}
+		var registry := {}
+		var creations := {}
 		var clock: Variant = 0.0
 		for statement in method.statements:
 			# Local definitions shadow class fields; source expressions remain unevaluated.
@@ -176,6 +209,17 @@ static func analyze(source: String, path: String, owner: Node, selected: Node) -
 			var calls := SYNTAX.calls(source, statement, masked)
 			var assignment := _regex("(?:var|Tween)[ \\t]+([A-Za-z_]\\w*)[^=]*=")
 			var assigned := assignment.search(str(statement.text))
+			if assigned:
+				var variable := assigned.get_string(1)
+				var definition := str(bindings.get(variable, ""))
+				var referenced := _sequence_reference(definition, aliases, registry)
+				if not referenced.is_empty():
+					aliases[variable] = referenced
+					if groups.has(referenced):
+						groups[variable] = groups[referenced]
+				elif _handle_kind(definition, bindings) == "created" and not helper_schema.keys().any(func(name): return ("." + str(name) + "(") in definition):
+					aliases[variable] = variable
+					creations[variable] = {"line": statement.line, "kind": "Factory"}
 			for call in calls:
 				var api: String = call.api
 				var args: Array = call.args.duplicate(true)
@@ -243,13 +287,19 @@ static func analyze(source: String, path: String, owner: Node, selected: Node) -
 				if api in ["tween_subtween", "tween_await"]:
 					duration = null
 				var interval: Variant = _number(args, names.find("interval"), 0.0) if helper else 0.0
-				var sequence := receiver if not helper and not receiver.is_empty() else "call@" + str(call.start)
+				var sequence := str(aliases.get(receiver, receiver)) if not helper and not receiver.is_empty() else "call@" + str(call.start)
+				var connection := _connection(str(call.receiver), bindings, aliases, registry) if helper else {"connected": false, "sequence": "", "reference": "", "manager": ""}
+				if connection.connected:
+					if not str(connection.sequence).is_empty():
+						sequence = str(connection.sequence)
+				elif helper:
+					creations[sequence] = {"line": call.line, "kind": "Helper"}
 				if not groups.has(sequence):
-					var external: bool = not helper and _handle_kind(str(bindings.get(receiver, "")), bindings) != "created" and "create_tween" not in str(call.receiver).to_snake_case()
+					var external: bool = bool(connection.connected) or (not helper and _handle_kind(str(bindings.get(receiver, "")), bindings) != "created" and "create_tween" not in str(call.receiver).to_snake_case())
 					groups[sequence] = {"end": null if external else clock, "base": null if external else clock, "parallel": false, "speed": 1.0, "loops": 1.0, "next_parallel": false, "next_chain": false}
 				var state: Dictionary = groups[sequence]
 				var parallel: bool = state.parallel or state.next_parallel or ".parallel()" in str(call.receiver).to_lower()
-				var chained: bool = state.next_chain or ".chain()" in str(call.receiver).to_lower()
+				var chained: bool = connection.connected or state.next_chain or ".chain()" in str(call.receiver).to_lower()
 				state.next_parallel = false
 				state.next_chain = false
 				var start: Variant = state.base if parallel and not chained else state.end
@@ -267,14 +317,46 @@ static func analyze(source: String, path: String, owner: Node, selected: Node) -
 				state.end = maxf(float(state.end), float(finish)) if state.end != null and finish != null else null
 				var receiver_expression: String = str(bindings.get(receiver, ""))
 				var native_receiver: bool = _handle_kind(receiver_expression, bindings) != "unknown" or "create_tween" in str(call.receiver).to_snake_case() or method.parameters.any(func(parameter): return parameter.name == receiver and "Tween" in parameter.type)
-				var verified: bool = (native_receiver if not helper else bridge or "Tweenimator" in receiver_expression or "TweenAnimation" in receiver_expression or "tweenimator.gd" in receiver_expression)
+				var verified: bool = (native_receiver if not helper else bridge or "Tweenimator" in receiver_expression or "TweenAnimation" in receiver_expression or "tweenimator.gd" in receiver_expression or (connection.connected and ("Tweenimator" in str(bindings.get(connection.manager, "")) or "tweenimator.gd" in str(bindings.get(connection.manager, "")))))
 				var entry := {"id": path + ":" + str(owner.get_instance_id()) + ":" + str(call.start), "path": path, "hash": method.hash, "language": lang, "method": method, "statement": statement, "call": call, "api": api, "args": args, "names": names, "helper": helper, "bridge": bridge, "receiver": str(call.receiver), "sequence": sequence, "target_expression": target_expression, "target": resolved.node, "object": resolved.object, "property": str(resolved.prefix) + str(property) if property is String else "", "local_property": property, "sample": sample, "start": start, "duration": duration, "interval": interval, "end": finish, "delay": delay, "parallel": parallel, "conditional": statement.conditional or call.deferred, "verified": verified, "line": call.line, "bindings": bindings.duplicate(), "relevant": resolved.node == selected, "potential": resolved.node == null and (owner == selected or owner.is_ancestor_of(selected))}
+				entry.connected = connection.connected
+				entry.connection_reference = connection.reference
+				entry.predecessor_id = str(state.get("last_id", ""))
+				entry.relationship = "Parallel" if parallel and not chained else ("Connected" if connection.connected else "Then")
+				entry.creation = creations.get(sequence, {"line": 0, "kind": "External"})
+				entry.sequence_name = receiver
+				entry.handle_name = assigned.get_string(1) if helper and assigned else ("Unnamed Tween" if helper else receiver)
+				state.last_id = entry.id
 				operations.append(entry)
 				if helper:
 					if assigned:
 						groups[assigned.get_string(1)] = state
+						aliases[assigned.get_string(1)] = sequence
 				if "await " in str(statement.text):
 					clock = finish
+			for registration in calls:
+				var key_index := 1 if registration.api == "call" else 0
+				var registration_api := str(text_literal(str(registration.args[0].text))) if key_index == 1 and not registration.args.is_empty() else str(registration.api)
+				if registration_api not in ["store", "create"] or registration.args.size() <= key_index:
+					continue
+				var key: Variant = _key_value(str(registration.args[key_index].text))
+				if not key is String:
+					continue
+				var registered := str(aliases.get(assigned.get_string(1), "")) if assigned and registration_api == "create" else ""
+				if registration_api == "store" and registration.args.size() > key_index + 1:
+					var value_arg: Dictionary = registration.args[key_index + 1]
+					registered = _sequence_reference(str(value_arg.text), aliases, registry)
+					if registered.is_empty():
+						for op in operations:
+							if op.method.id == method.id and op.call.start >= value_arg.start and op.call.end <= value_arg.end:
+								registered = op.sequence
+				if not registered.is_empty():
+					registry[str(registration.receiver) + ":" + str(key)] = registered
+					for op in operations:
+						if op.method.id == method.id and op.sequence == registered:
+							op.sequence_name = str(key)
+							if op.statement.start == statement.start or (registration.args.size() > key_index + 1 and str(registration.args[key_index + 1].text).strip_edges() == op.handle_name):
+								op.registry_name = str(key)
 			var await_pattern := _regex("await[ \\t]+([A-Za-z_]\\w*)\\.finished|await[ \\t]+ToSignal\\([ \\t]*([A-Za-z_]\\w*)")
 			var awaited := await_pattern.search(str(statement.text))
 			if awaited:
@@ -293,10 +375,15 @@ static func analyze(source: String, path: String, owner: Node, selected: Node) -
 				operation.start = null
 				operation.end = null
 				operation.timing_note = "Loop/speed configuration: runtime schedule"
+	var relevant_sequences := {}
 	for operation in operations:
-		if operation.target == null and operation.api in ["tween_interval", "tween_callback", "tween_method", "tween_subtween", "tween_await"]:
-			operation.related_sequence = operations.any(func(other): return other.method.id == operation.method.id and other.sequence == operation.sequence and other.relevant)
-			operation.potential = operation.potential or operation.related_sequence
+		if operation.relevant:
+			relevant_sequences[str(operation.method.id) + ":" + str(operation.method.owner.get_instance_id()) + ":" + str(operation.sequence)] = true
+	for operation in operations:
+		var sequence_key := str(operation.method.id) + ":" + str(operation.method.owner.get_instance_id()) + ":" + str(operation.sequence)
+		if not operation.relevant and relevant_sequences.has(sequence_key):
+			operation.related_sequence = true
+			operation.potential = true
 	return {"path": path, "hash": source_hash, "source": source, "language": lang, "methods": methods, "operations": operations}
 
 

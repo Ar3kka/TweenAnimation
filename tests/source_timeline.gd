@@ -74,7 +74,7 @@ func dynamic(seconds: float) -> void:
  var registered := "extends Node2D\nvar animator := Tweenimator.new()\nfunc motion() -> void:\n var named := animator.create(&\"intro\", self)\n named.tween_property($Actor, \"rotation\", 1.0, 0.2)\n var existing := animator.get_tween(&\"intro\")\n existing.tween_interval(0.3)\n"
  var registry_doc := MODEL.analyze(registered,"res://actor.gd",owner,sprite)
  check(registry_doc.operations[0].verified and registry_doc.operations[0].start==0.0,"Manager-created native Tween recognized")
- check(registry_doc.operations[1].verified and registry_doc.operations[1].start==null,"Registry lookup timing remains runtime")
+ check(registry_doc.operations[1].verified and is_equal_approx(registry_doc.operations[1].start,0.2),"Local registry lookup retains known sequence timing")
  var spoof := MODEL.analyze("extends Node2D\nfunc unrelated():\n var something = Object.new()\n something.tween_property($Actor, \"rotation\", 1.0, 0.2)\n", "res://spoof.gd", owner,sprite)
  check(not spoof.operations[0].verified,"Unknown receiver cannot be visually rewritten")
  for side in ["before", "after"]:
@@ -301,6 +301,22 @@ func control() -> void:
  dormant_workspace.free()
  check(MODEL._number([{"text":"Vector2.ZERO"}],0,0.0)==null,"Non-numeric constants are runtime timing, not float conversion errors")
  check(MODEL._number([], -1, 0.5)==0.5,"Missing numeric parameter uses fallback safely")
+ var connected_source := "extends Node2D\nvar animate := Tweenimator.new()\nfunc motion() -> void:\n animate.store(&\"first\", animate.move_to(self,Vector2(10,0),0.4))\n animate.store(&\"second\", animate.on_tween(&\"first\").move_to(self,Vector2(20,0),0.6))\n"
+ var connections := MODEL.analyze(connected_source,"res://connections.gd",owner,owner)
+ check(connections.operations.size()==2,"Connected helper effects both indexed")
+ check(connections.operations[1].connected and connections.operations[1].sequence==connections.operations[0].sequence,"Named on_tween shares preceding sequence")
+ check(connections.operations[1].predecessor_id==connections.operations[0].id,"Connected helper records drawable predecessor")
+ check(is_equal_approx(connections.operations[1].start,0.4) and is_equal_approx(connections.operations[1].end,1.0),"Connected helper timing follows previous effect")
+ check(connections.operations[0].creation.kind=="Helper" and connections.operations[0].registry_name=="first" and connections.operations[1].registry_name=="second","Creation and registry labels preserved per call")
+ var variable_connected := "extends Node2D\nvar animate := Tweenimator.new()\nfunc motion() -> void:\n var first := animate.move_to(self,Vector2(10,0),0.4)\n var adapter := animate.on_tween(first)\n var second := adapter.move_to(self,Vector2(20,0),0.6)\n"
+ var adapter_doc := MODEL.analyze(variable_connected,"res://adapter.gd",owner,owner)
+ check(adapter_doc.operations[1].connected and adapter_doc.operations[1].verified,"Adapter variable connection recognized and editable")
+ check(is_equal_approx(adapter_doc.operations[1].start,0.4),"Adapter variable retains sequence timing")
+ check(doc.operations[1].relationship=="Parallel" and doc.operations[1].predecessor_id==doc.operations[0].id,"Parallel relationship recorded")
+ check(doc.operations[0].creation.kind=="Factory" and doc.operations[0].creation.line>0,"Native factory origin recorded")
+ var unknown_connection := "extends Node2D\nvar animate := Tweenimator.new()\nfunc motion() -> void:\n animate.on_tween(&\"external\").move_to(self,Vector2(20,0),0.6)\n"
+ var unknown_doc := MODEL.analyze(unknown_connection,"res://external.gd",owner,owner)
+ check(unknown_doc.operations[0].connected and unknown_doc.operations[0].start==null,"Unknown predecessor stays runtime-dependent")
  var file := FileAccess.open("res://write_test.gd",FileAccess.WRITE)
  file.store_string(source)
  file.close()

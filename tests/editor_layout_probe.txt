@@ -1,0 +1,42 @@
+
+
+func _run_layout_probe() -> void:
+	var failures := 0
+	frame.show()
+	tabs.current_tab = 1
+	for count in 3:
+		await get_tree().process_frame
+	var owner := Node2D.new()
+	get_tree().root.add_child(owner)
+	var source := "extends Node2D\nvar animate := Tweenimator.new()\nvar shader_fx := ShaderMaterial.new()\nfunc animate_shader() -> void:\n animate.shader_transition(shader_fx, \"radius\", 1.75, 2.0)\n"
+	var file := FileAccess.open("res://layout_fixture.gd", FileAccess.WRITE)
+	file.store_string(source)
+	file.close()
+	var fixture: Script = load("res://layout_fixture.gd")
+	var document := preload("res://addons/tween_animation/editor/tween_source.gd").analyze(source,"res://layout_fixture.gd",owner,owner)
+	document.script = fixture
+	code_timeline.selected_node = owner
+	code_timeline.documents.assign([document])
+	code_timeline.operations.assign(document.operations)
+	code_timeline._filter()
+	for count in 4:
+		await get_tree().process_frame
+	var labels: Array = code_timeline.inspector.find_children("*", "Label", true, false)
+	for label in labels:
+		if label.text.length() > 12 and label.size.x < 35:
+			failures += 1
+			push_error("Collapsed inspector label: " + label.text)
+	if code_timeline.inspector.size.x > code_timeline.graph.size.x + 4:
+		failures += 1
+		push_error("Inspector wider than timeline")
+	code_timeline._open_move()
+	for count in 4:
+		await get_tree().process_frame
+	for child in code_timeline.get_children():
+		if child is ConfirmationDialog:
+			if child.size.y > 760:
+				failures += 1
+				push_error("Move dialog exceeded height limit")
+			child.queue_free()
+	print("EDITOR_LAYOUT_FAILURES=", failures)
+	owner.queue_free()

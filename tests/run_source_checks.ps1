@@ -18,9 +18,16 @@ renderer/rendering_method="gl_compatibility"
 '@ | Set-Content -LiteralPath $project -Encoding utf8
     $output = & $Godot --headless --path $checkDirectory --editor --import --quit 2>&1
     if ($LASTEXITCODE -ne 0 -or ($output | Select-String 'SCRIPT ERROR|^ERROR:')) { throw ($output -join "`n") }
+    $pluginPath = Join-Path $checkDirectory 'addons/tween_animation/editor/plugin.gd'
+    $pluginText = Get-Content -LiteralPath $pluginPath -Raw
+    $pluginText = [regex]::Replace($pluginText, '(?m)^\t_selection_changed\(\)\r?$', "`t_selection_changed()`n`t_run_layout_probe.call_deferred()")
+    $pluginText += Get-Content -LiteralPath (Join-Path $PSScriptRoot 'editor_layout_probe.txt') -Raw
+    [IO.File]::WriteAllText($pluginPath, $pluginText, [Text.UTF8Encoding]::new($false))
     Add-Content -LiteralPath $project -Value "`n[editor_plugins]`nenabled=PackedStringArray(`"res://addons/tween_animation/plugin.cfg`")" -Encoding utf8
     $output = & $Godot --headless --path $checkDirectory --editor --quit-after 60 2>&1
     if ($LASTEXITCODE -ne 0 -or ($output | Select-String 'SCRIPT ERROR|^ERROR:')) { throw ($output -join "`n") }
+    if (-not ($output | Select-String 'EDITOR_LAYOUT_FAILURES=0')) { throw ('Editor layout probe did not pass: ' + ($output -join "`n")) }
+    Write-Output 'EDITOR_LAYOUT_FAILURES=0'
     $output = & $Godot --headless --path $checkDirectory --script res://check.gd 2>&1
     $output | Write-Output
     if ($LASTEXITCODE -ne 0 -or ($output | Select-String 'SCRIPT ERROR|^ERROR:') -or -not ($output | Select-String 'SOURCE_CHECK_FAILURES=0')) { throw 'Source regression checks failed.' }

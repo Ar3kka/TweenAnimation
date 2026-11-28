@@ -406,6 +406,8 @@ static func identity_info(source: String, operation: Dictionary) -> Dictionary:
 				var key: Variant = _registry_key(str(call.args[key_index].text))
 				if key is String and str(call.receiver).is_valid_identifier():
 					return {"kind": "key", "name": key, "manager": str(call.receiver)}
+	if operation.helper and created.is_empty():
+		return {"kind": "anonymous", "name": "Unnamed Tween", "manager": receiver}
 	var name := str(created.keys()[0]) if not created.is_empty() else receiver
 	return {"kind": "variable", "name": name, "manager": ""}
 
@@ -448,6 +450,8 @@ static func rename_identity(source: String, operation: Dictionary, requested: St
 
 
 static func tween_display_name(source: String, operation: Dictionary) -> String:
+	if not operation.is_empty() and identity_info(source, operation).kind == "anonymous":
+		return "Unnamed Tween"
 	if operation.is_empty():
 		return "Unnamed Tween"
 	var created: Dictionary = MODEL._bindings(str(operation.statement.text))

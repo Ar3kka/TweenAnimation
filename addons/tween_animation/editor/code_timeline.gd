@@ -27,7 +27,7 @@ var _node_hint: Label
 var _tween_count: Label
 var _node_summary: PanelContainer
 var graph: Control
-var inspector: HFlowContainer
+var inspector: HBoxContainer
 var source_editor: CodeEdit
 var source_panel: VBoxContainer
 var _source_frame: PanelContainer
@@ -108,6 +108,7 @@ func build(editor_plugin: EditorPlugin) -> void:
 	_add_legend(lane_header, "Tween", EditorInterface.get_base_control().get_theme_color("accent_color", "Editor"))
 	_add_legend(lane_header, "Wait", Color("d9a84e"))
 	_add_legend(lane_header, "Runtime", Color("9b8abd"))
+	lane_header.tooltip_text = "◆ Created here · ○ External origin · arrows connect sequential steps; Parallel branches share a group. Hover a lane for details."
 	graph = Control.new()
 	graph.custom_minimum_size.y = 250
 	graph.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -124,10 +125,9 @@ func build(editor_plugin: EditorPlugin) -> void:
 	inspector_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inspector_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	split.add_child(inspector_scroll)
-	inspector = HFlowContainer.new()
+	inspector = HBoxContainer.new()
 	inspector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	inspector.add_theme_constant_override("h_separation", 10)
-	inspector.add_theme_constant_override("v_separation", 10)
+	inspector.add_theme_constant_override("separation", 10)
 	inspector_scroll.add_child(inspector)
 	inspector.resized.connect(_fit_inspector_height)
 	source_panel = VBoxContainer.new()
@@ -305,7 +305,7 @@ func _filter() -> void:
 		visible_operations.append(operation)
 		if operation.end != null:
 			_span = maxf(_span, float(operation.end))
-	graph.custom_minimum_size.y = maxf(250, mini(16, visible_operations.size()) * 54 + 56)
+	graph.custom_minimum_size.y = maxf(250, mini(16, visible_operations.size()) * 70 + 68)
 	graph.queue_redraw()
 	if visible_operations.is_empty():
 		add_button.show()
@@ -331,7 +331,7 @@ func _draw_graph() -> void:
 	frame_style.set_border_width_all(1)
 	frame_style.set_corner_radius_all(10)
 	graph.draw_style_box(frame_style, Rect2(Vector2.ONE, graph.size - Vector2(2, 2)))
-	var axis_start := 168.0 if not visible_operations.is_empty() else 32.0
+	var axis_start := 210.0 if not visible_operations.is_empty() else 32.0
 	var width := maxf(graph.size.x - axis_start - 36.0, 1.0)
 	var font := get_theme_font("font", "Label")
 	graph.draw_line(Vector2(axis_start, 34), Vector2(axis_start + width, 34), Color(foreground, 0.14))
@@ -346,11 +346,12 @@ func _draw_graph() -> void:
 		graph.draw_string(font, Vector2(x - 22, 23), "%.2f" % (_span * tick / 5.0), HORIZONTAL_ALIGNMENT_CENTER, 44, 12, Color(foreground, 0.78))
 	if visible_operations.is_empty():
 		return
+	var positions := {}
 	for index in mini(visible_operations.size(), 16):
 		var operation := visible_operations[index]
-		var y := 43.0 + index * 54
+		var y := 51.0 + index * 70
 		var selected: bool = not _operation.is_empty() and _operation.id == operation.id
-		var lane := Rect2(8, y - 4, graph.size.x - 16, 46)
+		var lane := Rect2(8, y - 4, graph.size.x - 16, 62)
 		var lane_style := StyleBoxFlat.new()
 		lane_style.bg_color = Color(foreground, 0.07 if selected else 0.025)
 		lane_style.set_corner_radius_all(5)
@@ -358,16 +359,31 @@ func _draw_graph() -> void:
 			lane_style.border_color = Color(foreground, 0.22)
 			lane_style.set_border_width_all(1)
 		graph.draw_style_box(lane_style, lane)
-		graph.draw_string(font, Vector2(20, y + 12), str(operation.method.name) + "()", HORIZONTAL_ALIGNMENT_LEFT, 132, 14, foreground)
-		graph.draw_string(font, Vector2(20, y + 31), "LINE " + str(operation.line), HORIZONTAL_ALIGNMENT_LEFT, 132, 11, Color(foreground, 0.6))
+		var display_name := str(operation.get("registry_name", operation.get("handle_name", operation.api)))
+		graph.draw_string(font, Vector2(20, y + 12), display_name.left(24), HORIZONTAL_ALIGNMENT_LEFT, 178, 14, foreground)
+		graph.draw_string(font, Vector2(20, y + 29), str(operation.method.name) + "() · L" + str(operation.line), HORIZONTAL_ALIGNMENT_LEFT, 178, 11, Color(foreground, 0.65))
+		var creation: Dictionary = operation.get("creation", {})
+		var origin := ("Created · " + str(creation.get("kind", "Tween")) + " L" + str(creation.get("line", 0))) if str(operation.get("predecessor_id", "")).is_empty() else str(operation.get("relationship", "Then")) + " · same sequence"
+		if creation.get("kind", "External") == "External" and str(operation.get("predecessor_id", "")).is_empty():
+			origin = "External · origin unknown"
+		graph.draw_string(font, Vector2(20, y + 46), origin, HORIZONTAL_ALIGNMENT_LEFT, 178, 10, Color(foreground, 0.55))
+		var start_x := axis_start if operation.start == null else axis_start + width * float(operation.start) / _span
+		var end_x := start_x if operation.end == null else axis_start + width * float(operation.end) / _span
+		positions[operation.id] = {"x": start_x, "end": end_x, "y": y + 20}
+		if str(operation.get("predecessor_id", "")).is_empty():
+			var center := Vector2(start_x - 8, y + 20)
+			if creation.get("kind", "External") == "External":
+				graph.draw_circle(center, 4, Color(foreground,0.6), false, 1.0)
+			else:
+				graph.draw_colored_polygon(PackedVector2Array([center + Vector2(0,-5),center + Vector2(5,0),center + Vector2(0,5),center + Vector2(-5,0)]), Color(foreground,0.6))
 		if operation.start == null or operation.duration == null:
-			var unknown := Rect2(168, y + 3, width, 34)
+			var unknown := Rect2(axis_start, y + 3, width, 34)
 			var runtime_color := Color("9b8abd")
 			graph.draw_rect(unknown, Color(runtime_color, 0.18))
 			graph.draw_rect(unknown, Color(runtime_color, 0.7), false, 1.0)
-			graph.draw_string(font, Vector2(180, y + 25), operation.api + "  ·  runtime timing", HORIZONTAL_ALIGNMENT_LEFT, width - 22, 13, foreground)
+			graph.draw_string(font, Vector2(axis_start + 12, y + 25), operation.api + "  ·  runtime timing", HORIZONTAL_ALIGNMENT_LEFT, width - 22, 13, foreground)
 		else:
-			var x := 168 + width * float(operation.start) / _span
+			var x := axis_start + width * float(operation.start) / _span
 			var extent := maxf(12, width * float(operation.duration) / _span)
 			var effect_color := Color("d9a84e") if operation.api == "tween_interval" else accent
 			var effect := Rect2(x, y + 3, extent, 34)
@@ -381,10 +397,29 @@ func _draw_graph() -> void:
 			var label_color := Color.BLACK if effect_color.get_luminance() > 0.55 else Color.WHITE
 			graph.draw_string(font, Vector2(x + 9, y + 25), operation.api, HORIZONTAL_ALIGNMENT_LEFT, maxf(extent - 18, 34), 12, label_color)
 
+	for operation in visible_operations.slice(0, mini(16, visible_operations.size())):
+		var previous := str(operation.get("predecessor_id", ""))
+		if not positions.has(previous) or not positions.has(operation.id):
+			continue
+		var parent: Dictionary = positions[previous]
+		var child: Dictionary = positions[operation.id]
+		var parallel: bool = operation.get("relationship", "") == "Parallel"
+		var start := Vector2(parent.x if parallel else parent.end, parent.y + 17)
+		var finish := Vector2(child.x, child.y - 17)
+		var middle_y := (start.y + finish.y) / 2.0
+		var color := Color("9b8abd", 0.8) if operation.get("connected", false) else Color(foreground, 0.45)
+		graph.draw_polyline(PackedVector2Array([start,Vector2(start.x,middle_y),Vector2(finish.x,middle_y),finish]), color, 1.5, true)
+		graph.draw_colored_polygon(PackedVector2Array([finish+Vector2(-4,-5),finish+Vector2(4,-5),finish]),color)
+
 
 func _graph_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		var row := int(floor((event.position.y - 47) / 70))
+		if row >= 0 and row < mini(16, visible_operations.size()):
+			var op: Dictionary = visible_operations[row]
+			graph.tooltip_text = str(op.api) + "() · " + str(op.get("relationship", "Independent")) + "\nCreation: " + str(op.get("creation", {})) + "\nConnected through: " + str(op.get("connection_reference", ""))
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var index := int(floor((event.position.y - 43) / 54))
+		var index := int(floor((event.position.y - 47) / 70))
 		if index >= 0 and index < mini(16, visible_operations.size()):
 			_select_operation(index)
 
@@ -397,7 +432,7 @@ func _select_operation(index: int) -> void:
 	_clear(inspector)
 	jump_button.disabled = false
 	var header := VBoxContainer.new()
-	header.custom_minimum_size.x = 180
+	header.custom_minimum_size.x = 210
 	header.add_theme_constant_override("separation", 8)
 	var managed: bool = _operation.helper
 	var receiver_name := str(_operation.receiver).get_slice(".", 0)
@@ -422,6 +457,7 @@ func _select_operation(index: int) -> void:
 	var tween_name := WRITER.tween_display_name(_document_source(_operation.path), _operation)
 	var name_edit := LineEdit.new()
 	name_edit.text = tween_name
+	name_edit.editable = WRITER.identity_info(_document_source(_operation.path), _operation).kind != "anonymous"
 	name_edit.custom_minimum_size.x = 105
 	name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_edit.tooltip_text = "Rename this Tween key or local variable in this script. Recognized references are updated together. Dynamic keys and references from other scripts cannot be inferred."
@@ -440,8 +476,10 @@ func _select_operation(index: int) -> void:
 	name_edit.text_submitted.connect(func(_text: String): rename_call.call())
 	var property_label := _label(str(_operation.property), 12)
 	property_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	property_label.tooltip_text = "Animated property"
-	identity.add_child(property_label)
+	property_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	property_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	property_label.tooltip_text = "Animated property" + (" on " + str(_operation.target.name) if is_instance_valid(_operation.target) else " · runtime target")
+	header.add_child(property_label)
 	var method_link := LinkButton.new()
 	method_link.text = str(_operation.api) + "()  ↗"
 	method_link.add_theme_font_size_override("font_size", 17)
@@ -454,11 +492,11 @@ func _select_operation(index: int) -> void:
 	method_link.tooltip_text += "\n" + _operation.path + " · " + str(_operation.method.name) + "() · L" + str(_operation.line)
 	_inspector_card(header, false)
 	if not _operation.relevant and not _operation.get("related_sequence", false):
-		inspector.add_child(_label("Runtime target: this call may involve the selected node. Source analysis cannot prove that binding.", 14))
+		header.add_child(_detail_notice("Possible target match", "Source analysis cannot prove the target binding."))
 	if _operation.start == null:
-		inspector.add_child(_label("Runtime scheduling · source/control flow does not provide an exact start time.", 14))
+		header.add_child(_detail_notice("Runtime timing", "Computed values or control flow prevent an exact start time."))
 	if not _operation.verified:
-		inspector.add_child(_label("Unverified Tween/helper receiver. This call is shown for inspection; visual edits are disabled.", 14))
+		header.add_child(_detail_notice("Read-only · unverified receiver", "Visual edits are disabled until the Tween/helper receiver can be verified."))
 	var schema: Dictionary = MODEL.schemas().get(_operation.api, {})
 	var defaults: Array = schema.get("default_args", [])
 	var parameters := HFlowContainer.new()
@@ -521,6 +559,14 @@ func _select_operation(index: int) -> void:
 	graph.queue_redraw()
 
 
+func _detail_notice(title: String, explanation: String) -> Label:
+	var notice := _label(title, 12)
+	notice.autowrap_mode = TextServer.AUTOWRAP_OFF
+	notice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	notice.tooltip_text = explanation
+	return notice
+
+
 func _fit_inspector_height() -> void:
 	if not is_instance_valid(inspector):
 		return
@@ -574,7 +620,8 @@ func _apply_parameters() -> void:
 		if data.mode == "constant" and ("duration" in name or name == "interval") and (not (data.value is float or data.value is int) or float(data.value) < 0 or not is_finite(float(data.value))):
 			_message("Duration/interval must be finite and non-negative.")
 			return
-		var result := WRITER.binding(data, _operation.method.owner, selected_node, _operation.property, _operation.method, _operation.language)
+		var edit_target: Node = _operation.target if is_instance_valid(_operation.target) else selected_node
+		var result := WRITER.binding(data, _operation.method.owner, edit_target, _operation.property, _operation.method, _operation.language)
 		if not result.ok:
 			_message(result.error)
 			return
