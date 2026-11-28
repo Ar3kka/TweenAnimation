@@ -36,6 +36,7 @@ var snippet_context: Label
 var content_mode := 0
 var navigation_hint: Label
 var code_practice
+var editor_plugin: EditorPlugin
 var _selected_node: Node
 var code_guide := true
 
@@ -149,6 +150,7 @@ func build(logo_texture: Texture2D) -> void:
 	lesson_row.add_child(lesson_picker)
 	body.add_child(lesson_row)
 	code_practice = preload("res://addons/tween_animation/editor/source_walkthrough.gd").new()
+	code_practice.editor_plugin = editor_plugin
 	code_practice.build()
 	code_practice.set_node(_selected_node)
 	code_practice.workspace_requested.connect(func(add_tween: bool): visual_workspace_requested.emit(add_tween))

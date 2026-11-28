@@ -153,6 +153,39 @@ static func location(source: String, method: Dictionary, anchor: Dictionary) -> 
 	return {"ok": true, "offset": offset, "indent": indent}
 
 
+## Find a preceding live-looking Tween in this method, including inline stores.
+static func previous_tween(source: String, method: Dictionary, offset: int) -> Dictionary:
+	var bindings: Dictionary = MODEL._bindings(source.left(int(method.start)))
+	var result := {}
+	for statement in method.statements:
+		if statement.end > offset or statement.conditional or statement.block:
+			continue
+		var text := str(statement.text)
+		if "await " in text or ".kill(" in text or ".Kill(" in text:
+			result = {}
+			continue
+		var local: Dictionary = MODEL._bindings(text)
+		bindings.merge(local, true)
+		for variable in local:
+			if MODEL._handle_kind(str(local[variable]), bindings) == "created":
+				result = {"expression": str(variable), "statement": statement.start}
+		for call in SYNTAX.calls(source, statement):
+			var handle := str(call.receiver).get_slice(".", 0)
+			if MODEL.NATIVE.has(call.api) and MODEL._handle_kind(str(bindings.get(handle, "")), bindings) == "created":
+				result = {"expression": handle, "statement": statement.start}
+			if call.api != "store" or call.args.size() < 2:
+				continue
+			var manager_name := str(call.receiver)
+			var definition := str(bindings.get(manager_name, ""))
+			if "Tweenimator" not in definition and "tweenimator.gd" not in definition:
+				continue
+			var name: Variant = MODEL.text_literal(str(call.args[0].text))
+			if name is String:
+				var expression := manager_name + ".get_tween(&" + JSON.stringify(name) + ")" if method.language == "gd" else "((Tween)" + manager_name + '.Call("get_tween", new StringName(' + JSON.stringify(name) + ')).AsGodotObject())'
+				result = {"expression": expression, "statement": statement.start}
+	return result
+
+
 static func insert_property(source: String, method: Dictionary, anchor: Dictionary, target: Node, property: String, destination: Dictionary, duration: Dictionary, interval: Dictionary, sequence: String = "auto", manager: Dictionary = {}) -> Dictionary:
 	if source.sha256_text() != method.hash:
 		return {"ok": false, "error": "The script changed. Rescan before adding a key."}
@@ -178,15 +211,7 @@ static func insert_property(source: String, method: Dictionary, anchor: Dictiona
 					receiver = assigned.get_string(1)
 	var previous_receiver := receiver
 	if sequence == "auto" and not manager.is_empty():
-		var bindings: Dictionary = MODEL._bindings(source.left(int(method.start)))
-		for statement in method.statements:
-			if statement.end > place.offset or statement.conditional or statement.block:
-				continue
-			var local: Dictionary = MODEL._bindings(str(statement.text))
-			bindings.merge(local, true)
-			for variable in local:
-				if MODEL._handle_kind(str(local[variable]), bindings) == "created":
-					previous_receiver = str(variable)
+		previous_receiver = str(previous_tween(source, method, int(place.offset)).get("expression", ""))
 		receiver = ""
 	var declarations := ""
 	if receiver.is_empty():
@@ -216,6 +241,18 @@ static func insert_property(source: String, method: Dictionary, anchor: Dictiona
 				global_declaration = (str(method.indent) + "var " + instance + " := Tweenimator.new()" if method.language == "gd" else str(method.indent) + "private Godot.GodotObject " + instance + ' = GD.Load<Script>("res://addons/tween_animation/src/tweenimator.gd").New();') + "\n\n"
 				global_offset = source.rfind("\n", maxi(0, int(method.start) - 1)) + 1
 				manager_declaration = ""
+		if not manager.get("store", true):
+			var requested := tween_name.to_snake_case().validate_node_name().replace(" ", "_")
+			if not requested.is_valid_identifier():
+				return {"ok": false, "error": "Use a valid identifier for a local Tween variable (letters, digits and underscores)."}
+			receiver = requested
+			var used := SYNTAX.mask(source)
+			var identifiers := RegEx.new()
+			identifiers.compile("\\b" + requested + "(?:_[0-9]+)?\\b")
+			var suffix := 2
+			while identifiers.search_all(used).any(func(found): return found.get_string() == receiver):
+				receiver = requested + "_" + str(suffix)
+				suffix += 1
 		helper_instance = instance
 		helper_name = tween_name
 		declarations = manager_declaration
@@ -252,11 +289,11 @@ static func insert_property(source: String, method: Dictionary, anchor: Dictiona
 		if sequence == "auto" and not previous_receiver.is_empty():
 			effect_instance = helper_instance + ".on_tween(" + previous_receiver + ")" if method.language == "gd" else "((Godot.GodotObject)" + helper_instance + '.Call("on_tween", ' + previous_receiver + ').AsGodotObject())'
 		if method.language == "gd":
-			call = "var " + receiver + " := " + effect_instance + "." + api + "(" + args + ")"
-			call += "\n" + str(place.indent) + helper_instance + ".store(&" + JSON.stringify(helper_name) + ", " + receiver + ")"
+			var effect_call := effect_instance + "." + api + "(" + args + ")"
+			call = helper_instance + ".store(&" + JSON.stringify(helper_name) + ", " + effect_call + ")" if manager.get("store", true) else "var " + receiver + " := " + effect_call
 		else:
-			call = "var " + receiver + " = (Tween)" + effect_instance + '.Call("' + api + '", ' + args + ').AsGodotObject();'
-			call += "\n" + str(place.indent) + helper_instance + '.Call("store", new StringName(' + JSON.stringify(helper_name) + '), ' + receiver + ');'
+			var effect_call := "(Tween)" + effect_instance + '.Call("' + api + '", ' + args + ').AsGodotObject()'
+			call = helper_instance + '.Call("store", new StringName(' + JSON.stringify(helper_name) + '), ' + effect_call + ');' if manager.get("store", true) else "var " + receiver + " = " + effect_call + ";"
 	var insertion: String = "\n" + str(place.indent) + declarations + call + "\n\n" + str(place.indent)
 	var offset := int(place.offset)
 	if str(anchor.get("kind", "")) == "before":

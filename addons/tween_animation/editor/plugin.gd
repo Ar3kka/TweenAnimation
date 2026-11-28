@@ -74,6 +74,7 @@ func _build_ui() -> void:
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_child(tabs)
 	var setup := preload("res://addons/tween_animation/editor/setup.gd").new()
+	setup.editor_plugin = self
 	setup.build(header_logo)
 	setup.start_requested.connect(_start_setup)
 	setup.code_start_requested.connect(_open_timeline)

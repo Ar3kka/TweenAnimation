@@ -1,21 +1,40 @@
 @tool
 extends VBoxContainer
-## Live context for the visual guide. Actions open the actual timeline workspace.
+## Uses the same creator and timeline controls as the Timeline tab.
 signal workspace_requested(add_tween: bool)
 var selected_node: Node
+var editor_plugin: EditorPlugin
 var step := 0
 var target_mode := 0
 var stage: VBoxContainer
+var workspace
+var creator: VBoxContainer
+var _draft_node: Node
 
 func build() -> void:
+	add_theme_constant_override("separation", 12)
 	stage = VBoxContainer.new()
-	stage.add_theme_constant_override("separation", 12)
+	stage.add_theme_constant_override("separation", 10)
 	add_child(stage)
 
 func set_node(node: Node) -> void:
+	if node == selected_node:
+		return
 	selected_node = node
+	if is_instance_valid(creator):
+		creator.queue_free()
+		creator = null
+	_draft_node = null
+	if is_instance_valid(workspace):
+		workspace.set_node(node)
 	if is_instance_valid(stage):
 		configure(target_mode, step)
+
+func _text(value: String) -> void:
+	var label := Label.new()
+	label.text = value
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	stage.add_child(label)
 
 func configure(mode: int, phase: int) -> void:
 	target_mode = mode
@@ -23,54 +42,59 @@ func configure(mode: int, phase: int) -> void:
 	for child in stage.get_children():
 		stage.remove_child(child)
 		child.queue_free()
-	var has_node := is_instance_valid(selected_node)
-	var panel := PanelContainer.new()
-	var style := StyleBoxFlat.new()
-	var editor := EditorInterface.get_base_control()
-	style.bg_color = editor.get_theme_color("dark_color_2", "Editor")
-	style.border_color = editor.get_theme_color("font_color", "Label") * Color(1, 1, 1, 0.2)
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(8)
-	style.set_content_margin_all(14)
-	panel.add_theme_stylebox_override("panel", style)
-	stage.add_child(panel)
-	var context := VBoxContainer.new()
-	context.add_theme_constant_override("separation", 6)
-	panel.add_child(context)
-	var title := Label.new()
-	title.text = "Editing: " + str(selected_node.name) if has_node else "Editing: no node selected in Godot"
-	title.add_theme_font_size_override("font_size", 20)
-	context.add_child(title)
-	var detail := Label.new()
-	detail.autowrap_mode = TextServer.AUTOWRAP_OFF
-	detail.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var scene_path := preload("res://addons/tween_animation/editor/scene_node_info.gd").path_in_scene(selected_node, EditorInterface.get_edited_scene_root())
-	detail.text = selected_node.get_class() + (" · " + scene_path if not scene_path.is_empty() else "") if has_node else "The current Scene tree selection will appear here."
-	detail.tooltip_text = detail.text
-	context.add_child(detail)
-	var flow := Label.new()
-	flow.text = ["GODOT SCENE TREE  →  CURRENT TARGET", "ADD TWEEN  →  LOCATION", "CONFIGURATION  →  ANIMATED PROPERTY  →  VALUE", "CONFIGURATION  →  DURATION / WAIT / SEQUENCE", "TIMELINE BAR  →  PARAMETERS  →  APPLY", "RUN SCENE  →  CHECK RESULT  →  REFINE"][clampi(step, 0, 5)]
-	flow.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	flow.modulate.a = 0.75
-	flow.visible = step > 0
-	stage.add_child(flow)
-	var explanation := Label.new()
-	explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	explanation.text = [
-		"This is the node your Tween will animate. To edit a different target, click it in Godot's Scene tree. Next explains where to place the animation call.",
-		"Open Add Tween. Under Location, Run inside method chooses when the game runs the animation. Click a statement in that method: the new lines appear above it and the original code moves down. All generated lines are highlighted, including a new script-level Tweenimator.",
-		"Under Configuration, choose Godot Tween or Tweenimator. Tweenimator defaults to a new script instance outside methods; the Tween name stores the returned Tween in that instance. Animated property chooses what changes. Offset adds to the node's value when called; Value supplies an absolute destination; Method parameter uses a value supplied by gameplay.",
-		"Duration is movement time. Wait is a hold afterwards. Independent creates its own Tween. Join earlier top-level Tween appends to a recognized preceding sequence in this method when available; otherwise it creates its own. Add Tween commits the highlighted source and refreshes the map. Close the dialog to cancel without saving.",
-		"In Timeline, click one of this node's bars to inspect its method, source line and parameters. Change the supported fields and press Apply parameters to source. Move this call changes its location inside the method. Source line is optional; it opens the code for developers who want to inspect it.",
-		"Run the scene to see the actual animation. The method you chose must be called by the game: _ready runs on entering the scene, while a button handler runs on that signal. Each method invocation is its own sequence. Runtime labels mean branches or computed values prevent exact timing from being known in the editor."
-	][clampi(step, 0, 5)]
-	stage.add_child(explanation)
-	var action := Button.new()
-	action.text = "Open Add Tween for " + str(selected_node.name) if has_node and step in [1, 2, 3] else "Open Timeline"
-	action.icon = editor.get_theme_icon("Add" if step in [1, 2, 3] else "Animation", "EditorIcons")
-	action.disabled = not has_node
-	action.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	action.custom_minimum_size = Vector2(200, 34)
-	action.pressed.connect(func(): workspace_requested.emit(step in [1, 2, 3]))
-	stage.add_child(action)
+	if is_instance_valid(workspace):
+		workspace.hide()
+	if is_instance_valid(creator):
+		creator.hide()
+	if not is_instance_valid(selected_node):
+		_text("No scene node is selected. The node chosen in Godot's Scene tree becomes the target here and in Timeline.")
+		return
+	if step == 0:
+		var visual := preload("res://addons/tween_animation/editor/tutorial_visual.gd").new()
+		visual.mode = 2 if selected_node is Control else (1 if selected_node is Node3D else 0)
+		visual.custom_minimum_size.y = 170
+		visual.caption = str(selected_node.name) + " · " + selected_node.get_class()
+		stage.add_child(visual)
+		_text("This represents " + str(selected_node.name) + ", your current editing target. Change targets in Godot's Scene tree. Next shows the actual controls for placing an animation on this node.")
+		return
+	_text([
+		"", "Location: choose the method that runs the animation, then click the statement where the new call belongs. Highlighted lines are the code that Add Tween will insert above that statement.",
+		"Configuration: choose Tweenimator or Godot Tween, name the Tween, and choose the property to animate. Edit Value for a fixed destination or Offset to calculate it from the node's current value each time this method runs.",
+		"Timing: set the duration, optional wait afterwards, and Independent or Join earlier Tween. Add Tween saves the highlighted source. The next step shows its actual timeline bar.",
+		"This is the actual timeline for " + str(selected_node.name) + ". Click a bar to reveal its parameters. Change a value and Apply parameters to source to update that call. Move this call changes its code location.",
+		"Each bar maps a call in a method, not one global animation. Run your scene and trigger that method to see it play. Runtime indicates computed timing or control flow; use the fields here to refine supported values."
+	][clampi(step, 0, 5)])
+	if not is_instance_valid(editor_plugin):
+		return
+	if not is_instance_valid(workspace):
+		workspace = preload("res://addons/tween_animation/editor/code_timeline.gd").new()
+		add_child(workspace)
+		workspace.build(editor_plugin)
+		workspace.set_content_mode(2)
+		workspace.set_node(selected_node)
+	if step in [1, 2, 3]:
+		if not is_instance_valid(creator):
+			creator = VBoxContainer.new()
+			creator.add_theme_constant_override("separation", 10)
+			add_child(creator)
+			var begin := Button.new()
+			begin.text = "Configure a Tween for " + str(selected_node.name)
+			begin.pressed.connect(_begin_creation)
+			creator.add_child(begin)
+			var script: Script = selected_node.get_script()
+			if script != null and not preload("res://addons/tween_animation/editor/source_syntax.gd").methods(script.source_code, "gd").is_empty():
+				_begin_creation()
+		creator.show()
+		if _draft_node == selected_node:
+			workspace.focus_tutorial_controls(step != 1)
+	else:
+		workspace.show()
+		workspace.rescan()
+
+func _begin_creation() -> void:
+	for child in creator.get_children():
+		creator.remove_child(child)
+		child.queue_free()
+	_draft_node = selected_node
+	workspace._open_new_key(creator)
+	workspace.focus_tutorial_controls(step != 1)

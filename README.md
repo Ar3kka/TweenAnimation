@@ -198,3 +198,26 @@ killed Tweens cannot be reused. Store the result by name as usual.
 The Add Tween dialog offers **Join earlier top-level Tween if available** in both
 generation modes. It uses a preceding detected Tween in the selected method;
 otherwise it creates an independent Tween. Independent remains the default.
+
+
+### Named storage or a local variable
+
+In Add Tween, **Store by name** defaults on for Tweenimator mode. It generates a
+single registry call such as:
+
+```gdscript
+tweenimator.store(&"intro", tweenimator.move_by(self, Vector2(50, 0), 0.4))
+```
+
+Uncheck it to keep a local Tween reference instead:
+
+```gdscript
+var intro := tweenimator.move_by(self, Vector2(50, 0), 0.4)
+```
+
+If that identifier already exists, generation uses a unique suffix such as
+`intro_2`. Existing script-level Tweenimator instances are preferred automatically.
+When a method already contains a recognized live-looking Tween, the proposed
+placement follows its last call and Join is selected. You can change either
+placement or sequence before saving. Runtime-only target/lifetime decisions still
+need to be checked by running the scene.

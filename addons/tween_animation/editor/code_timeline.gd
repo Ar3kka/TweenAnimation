@@ -2,6 +2,11 @@
 extends VBoxContainer
 ## Source-backed Tween workspace. The Visual view exposes data and placement only.
 
+signal tutorial_saved
+var _tutorial_host: VBoxContainer
+var _tutorial_location: Control
+var _tutorial_configuration: Control
+
 const MODEL = preload("res://addons/tween_animation/editor/tween_source.gd")
 const SYNTAX = preload("res://addons/tween_animation/editor/source_syntax.gd")
 const WRITER = preload("res://addons/tween_animation/editor/tween_source_writer.gd")
@@ -42,6 +47,8 @@ var _new_backend: TabBar
 var _new_manager_row: HBoxContainer
 var _new_manager: OptionButton
 var _new_name: LineEdit
+var _new_store: CheckBox
+var _manager_explicit := false
 var _new_fields: Dictionary = {}
 var _new_method_picker: OptionButton
 var _new_place_picker: OptionButton
@@ -490,7 +497,9 @@ func _anchors(method: Dictionary) -> Array[Dictionary]:
 	return result
 
 
-func _open_new_key() -> void:
+func _open_new_key(inline_host: VBoxContainer = null) -> void:
+	_tutorial_host = inline_host
+	_manager_explicit = false
 	if not is_instance_valid(selected_node):
 		_message("Select a scene node first. Add Tween uses the current Scene tree selection.")
 		return
@@ -560,7 +569,7 @@ func _open_new_key() -> void:
 	var divider := VSeparator.new()
 	body.add_child(divider)
 	var settings_scroll := ScrollContainer.new()
-	settings_scroll.custom_minimum_size = Vector2(330, 540)
+	settings_scroll.custom_minimum_size = Vector2(450, 540)
 	settings_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	settings_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	settings_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -613,21 +622,36 @@ func _open_new_key() -> void:
 	_new_manager.fit_to_longest_item = false
 	_new_manager.get_popup().max_size = Vector2i(460, 300)
 	_new_manager.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_new_manager.size_flags_stretch_ratio = 2.0
+	_new_manager.size_flags_stretch_ratio = 1.0
 	_new_manager.tooltip_text = "Choose where the Tweenimator instance is declared, or reuse an existing one."
 	var manager_control := _labeled_control(_new_manager_row, "Tweenimator instance", _new_manager)
-	manager_control.size_flags_stretch_ratio = 2.0
+	manager_control.size_flags_stretch_ratio = 1.0
+	manager_control.custom_minimum_size.x = 200
 	_new_name = LineEdit.new()
 	_new_name.placeholder_text = "Tween name  -  e.g. menu_intro"
 	_new_name.text = "intro"
 	_new_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_new_name.custom_minimum_size.x = 130
+	_new_name.custom_minimum_size.x = 160
 	_new_name.tooltip_text = "Name of the Tween in the selected Tweenimator registry"
 	var name_control := _labeled_control(_new_manager_row, "Tween name", _new_name)
 	_new_manager_row.move_child(name_control, 0)
+	name_control.custom_minimum_size.x = 200
+	var name_row := HBoxContainer.new()
+	name_control.add_child(name_row)
+	var name_caption: Label = name_control.get_child(0)
+	name_caption.autowrap_mode = TextServer.AUTOWRAP_OFF
+	name_caption.reparent(name_row)
+	name_control.move_child(name_row, 0)
+	_new_store = CheckBox.new()
+	_new_store.text = "Store by name"
+	_new_store.button_pressed = true
+	_new_store.tooltip_text = "Checked: one store(name, helper(...)) call. Unchecked: a separate local Tween variable using this name, made unique automatically."
+	name_row.add_child(_new_store)
+	_new_store.toggled.connect(func(_value: bool): _refresh_generated_preview())
+
 	_new_backend.tab_changed.connect(func(_index: int): _sync_generation_mode(); _refresh_generated_preview())
 	_sync_generation_mode()
-	_new_manager.item_selected.connect(func(_index: int): _refresh_generated_preview())
+	_new_manager.item_selected.connect(func(_index: int): _manager_explicit = true; _refresh_generated_preview())
 	_new_name.text_changed.connect(func(_text: String): _refresh_generated_preview())
 	_new_sequence_picker = OptionButton.new()
 	_new_sequence_picker.add_item("Join earlier top-level Tween if available")
@@ -651,7 +675,24 @@ func _open_new_key() -> void:
 	_new_dialog.confirmed.connect(_create_key)
 	_new_dialog.canceled.connect(_new_dialog.queue_free)
 	add_child(_new_dialog)
-	_new_dialog.popup_centered_clamped(Vector2i(1180, 820), 0.9)
+	if is_instance_valid(inline_host):
+		body.reparent(inline_host)
+		location_scroll.custom_minimum_size = Vector2(400, 360)
+		settings_scroll.custom_minimum_size = Vector2(300, 360)
+		_new_placement.editor.custom_minimum_size.y = 280
+		_tutorial_location = location_scroll
+		_tutorial_configuration = settings_scroll
+		var commit := _button(inline_host, "Add Tween · save these changes", "Save", _create_key)
+		commit.tooltip_text = "Writes the highlighted code to the selected method in your project."
+	else:
+		_new_dialog.popup_centered_clamped(Vector2i(1180, 820), 0.9)
+
+
+func focus_tutorial_controls(configuration: bool) -> void:
+	if is_instance_valid(_tutorial_location):
+		_tutorial_location.visible = not configuration
+	if is_instance_valid(_tutorial_configuration):
+		_tutorial_configuration.visible = configuration
 
 
 func _dialog_heading(parent: Node, icon_name: String, title: String) -> void:
@@ -701,7 +742,17 @@ func _new_key_fields(container: BoxContainer) -> void:
 	_new_place_picker.clear()
 	for anchor in _new_anchors:
 		_new_place_picker.add_item(anchor.label)
-	_new_place_picker.select(old_selection if old_selection >= 0 else mini(1, _new_place_picker.item_count - 1))
+	var default_anchor := mini(1, _new_place_picker.item_count - 1)
+	if old_selection < 0:
+		var previous := WRITER.previous_tween(_document_source(_new_method.path), _new_method, int(_new_method.end))
+		if not previous.is_empty():
+			for index in _new_anchors.size():
+				if _new_anchors[index].kind == "after" and _new_anchors[index].get("start", -1) == previous.statement:
+					default_anchor = index
+			_new_sequence_picker.select(0)
+		else:
+			_new_sequence_picker.select(1)
+	_new_place_picker.select(old_selection if old_selection >= 0 else default_anchor)
 	_new_placement.configure(_document_source(_new_method.path), _new_method, _new_anchors, _new_place_picker.selected)
 	var property := _new_property_picker.get_item_text(_new_property_picker.selected)
 	var sample: Variant = selected_node.get_indexed(NodePath(property))
@@ -748,7 +799,7 @@ func _new_manager_config() -> Dictionary:
 	if _new_backend.current_tab == 0:
 		return {}
 	var choice := str(_new_manager.get_item_metadata(_new_manager.selected))
-	return {"instance": "" if choice in ["", "@global"] else choice, "scope": "global" if choice == "@global" else "local", "name": _new_name.text}
+	return {"instance": "" if choice in ["", "@global"] else choice, "scope": "global" if choice == "@global" else "local", "name": _new_name.text, "store": _new_store.button_pressed}
 
 
 func _refresh_manager_choices() -> void:
@@ -770,6 +821,7 @@ func _refresh_manager_choices() -> void:
 	for index in range(methods.size() - 1, -1, -1):
 		var entry: Dictionary = methods[index]
 		candidates = candidates.left(entry.start) + " ".repeat(entry.end - entry.start) + candidates.substr(entry.end)
+	var global_bindings: Dictionary = MODEL._bindings(candidates)
 	for statement in _new_method.statements:
 		if not statement.conditional and not statement.block and statement.end <= place.offset:
 			candidates += "\n" + str(statement.text)
@@ -780,6 +832,9 @@ func _refresh_manager_choices() -> void:
 			_new_manager.set_item_metadata(_new_manager.item_count - 1, str(variable))
 			if str(variable) == previous:
 				_new_manager.select(_new_manager.item_count - 1)
+			elif not _manager_explicit and global_bindings.has(variable):
+				_new_manager.select(_new_manager.item_count - 1)
+
 
 
 func _create_key() -> void:
@@ -793,6 +848,10 @@ func _create_key() -> void:
 	var result := WRITER.insert_property(original, _new_method, _new_anchors[_new_place_picker.selected], selected_node, property, _new_fields.value.data(), _new_fields.duration.data(), _new_fields.interval.data(), "auto" if _new_sequence_picker.selected == 0 else "own", _new_manager_config())
 	if _commit_result(_new_method.path, original, result, "Add Tween call"):
 		_new_dialog.queue_free()
+		if is_instance_valid(_tutorial_host):
+			_clear(_tutorial_host)
+			_tutorial_host.add_child(_label("Tween saved. Its timeline bar is ready to inspect in the next step.", 14))
+			tutorial_saved.emit()
 	elif _new_feedback.text.is_empty():
 		_new_feedback.text = "Could not add this Tween. No source change was applied. Check the timeline status and Godot Output for details."
 
@@ -811,7 +870,7 @@ func _add_ready_method(script: Script) -> void:
 		_message("This script already has instance methods. Rescan the timeline to select one; no extra _ready() was added.")
 		return
 	if _commit_result(path, original, entry, "Create animation entry point"):
-		_open_new_key()
+		_open_new_key(_tutorial_host)
 
 
 
@@ -844,7 +903,7 @@ func _create_script() -> void:
 		plugin.get_editor_interface().mark_scene_as_unsaved()
 		rescan()
 		dialog.queue_free()
-		_open_new_key()
+		_open_new_key(_tutorial_host)
 	)
 	dialog.canceled.connect(dialog.queue_free)
 	add_child(dialog)

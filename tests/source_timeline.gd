@@ -129,7 +129,7 @@ public partial class Actor : Node2D {
  var named_doc := MODEL.analyze(named_base,"res://named.gd",owner,owner)
  for instance in ["", "animations"]:
   var named := WRITER.insert_property(named_base,named_doc.methods[0],{"kind":"before","start":named_doc.methods[0].statements[0].start},owner,"position",relative,duration,interval,"own",{"instance":instance,"name":"intro"})
-  check(named.ok and '.store(&"intro", tweenimation_step)' in named.source and '.move_by(' in named.source,"Named Tween uses selected registry")
+  check(named.ok and '.store(&"intro", ' in named.source and '.move_by(' in named.source,"Named Tween uses selected registry")
   var named_script := GDScript.new()
   named_script.source_code = named.source
   check(named_script.reload()==OK,"Named Tween source compiles")
@@ -149,6 +149,20 @@ public partial class Actor : Node2D {
   check(("." + str(helper_case[2]) + "(") in generated_helper_edit.source and not "tween_property(" in generated_helper_edit.source,"Dedicated helper used: " + str(helper_case[2]))
   var mapped := MODEL.analyze(generated_helper_edit.source,"res://named.gd",owner,owner)
   check(not mapped.operations.is_empty(),"Generated helper remains visible in source timeline")
+ var last_native := WRITER.previous_tween(source, doc.methods[0], int(doc.methods[0].end))
+ check(last_native.get("statement",-1)==doc.operations[3].statement.start,"Default placement follows last Tween operation, not declaration")
+ var inline_base := "extends Node2D\nvar animations := Tweenimator.new()\nfunc animate() -> void:\n animations.store(&\"first\", animations.move_by(self, Vector2(10,0), 0.2))\n pass\n"
+ var inline_doc := MODEL.analyze(inline_base,"res://inline.gd",owner,owner)
+ var predecessor_info := WRITER.previous_tween(inline_base,inline_doc.methods[0],inline_base.length())
+ check(predecessor_info.get("expression", "")=='animations.get_tween(&"first")',"Inline stored Tween detected as predecessor")
+ var stored_next := WRITER.insert_property(inline_base,inline_doc.methods[0],{"kind":"end"},owner,"position",relative,duration,interval,"auto",{"instance":"animations","name":"second","store":true})
+ check(stored_next.ok and WRITER.validate(stored_next.source,"gd").ok,"Inline stored successor compiles")
+ check('animations.store(&"second", animations.on_tween(animations.get_tween(&"first")).move_by(' in stored_next.source,"Named successor uses a single registry call")
+ var variable_base := "extends Node2D\nvar animations := Tweenimator.new()\nfunc animate() -> void:\n var intro := 1\n pass\n"
+ var variable_doc := MODEL.analyze(variable_base,"res://variables.gd",owner,owner)
+ var local_next := WRITER.insert_property(variable_base,variable_doc.methods[0],{"kind":"end"},owner,"position",relative,duration,interval,"own",{"instance":"animations","name":"intro","store":false})
+ check(local_next.ok and "var intro_2 := animations.move_by(" in local_next.source,"Local variable gets unique name")
+ check(not '.store(&"intro"' in local_next.source and WRITER.validate(local_next.source,"gd").ok,"Local mode does not store or duplicate identifiers")
  var unnamed := WRITER.insert_property(named_base,named_doc.methods[0],{"kind":"start"},owner,"position",relative,duration,interval,"own",{"instance":"animations","name":""})
  check(not unnamed.ok,"Empty registry name rejected")
  for ready_source in ["extends Control\nfunc _ready() -> void:\n pass\n", "extends Control\r\nfunc _ready():\r\n\tpass\r\n"]:
