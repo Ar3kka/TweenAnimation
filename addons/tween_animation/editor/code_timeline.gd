@@ -549,7 +549,7 @@ func _open_move() -> void:
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", 10)
 	dialog.add_child(body)
-	var intro := _label("Choose a location in Original; compare the Result before saving.", 14)
+	var intro := _label("Click a code line in Original to choose the destination. Result appears after your selection.", 14)
 	intro.autowrap_mode = TextServer.AUTOWRAP_OFF
 	intro.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	body.custom_minimum_size.x = 900
@@ -558,9 +558,11 @@ func _open_move() -> void:
 	picker.fit_to_longest_item = false
 	picker.get_popup().max_size = Vector2i(700, 320)
 	var anchors := _anchors(operation.method)
+	picker.add_item("Optional positions…")
+	picker.set_item_disabled(0, true)
 	for anchor in anchors:
 		picker.add_item(anchor.label)
-	body.add_child(picker)
+	picker.select(0)
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 14)
 	body.add_child(columns)
@@ -576,7 +578,8 @@ func _open_move() -> void:
 	var preview_height := clampi((original.count("\n") + 3) * 22, 160, 360)
 	placement.editor.custom_minimum_size.y = preview_height
 	left.add_child(placement)
-	placement.configure(original, operation.method, anchors, 0)
+	placement.configure(original, operation.method, anchors, -1)
+	placement.marker.text = "Click a statement inside " + str(operation.method.name) + "() to place the call above it."
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.custom_minimum_size.x = 430
@@ -596,12 +599,21 @@ func _open_move() -> void:
 	spacer.custom_minimum_size.y = 38
 	right.add_child(spacer)
 	right.add_child(result_view)
-	var feedback := _label("", 13)
+	result_view.placeholder_text = "Choose a destination in Original to preview the move."
+	var optional_row := HBoxContainer.new()
+	optional_row.add_child(_label("Optional position", 12))
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	optional_row.add_child(picker)
+	body.add_child(optional_row)
+	var feedback := _label("No destination selected. Click a code line to begin.", 13)
 	feedback.autowrap_mode = TextServer.AUTOWRAP_OFF
 	feedback.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	body.add_child(feedback)
 	var refresh := func():
-		var result := WRITER.move_statement(original, operation, operation.method, anchors[picker.selected])
+		if picker.selected <= 0:
+			dialog.get_ok_button().disabled = true
+			return
+		var result := WRITER.move_statement(original, operation, operation.method, anchors[picker.selected - 1])
 		dialog.get_ok_button().disabled = not result.ok
 		feedback.text = "Existing code is preserved. Confirm to save the result." if result.ok else str(result.error)
 		result_view.text = str(result.source) if result.ok else original
@@ -614,10 +626,12 @@ func _open_move() -> void:
 					result_view.set_line_background_color(index, Color(0.5, 0.5, 0.5, 0.18))
 				result_view.set_caret_line(line)
 				result_view.center_viewport_to_caret()
-	placement.placement_selected.connect(func(index: int): picker.select(index); refresh.call())
-	picker.item_selected.connect(func(index: int): placement.select_anchor(index); refresh.call())
+	placement.placement_selected.connect(func(index: int): picker.select(index + 1); refresh.call())
+	picker.item_selected.connect(func(index: int): placement.select_anchor(index - 1); refresh.call())
 	dialog.confirmed.connect(func():
-		var result := WRITER.move_statement(original, operation, operation.method, anchors[picker.selected])
+		if picker.selected <= 0:
+			return
+		var result := WRITER.move_statement(original, operation, operation.method, anchors[picker.selected - 1])
 		if _commit_result(operation.path, original, result, "Move Tween call"):
 			dialog.queue_free()
 	)

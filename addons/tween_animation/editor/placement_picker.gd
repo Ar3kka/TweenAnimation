@@ -81,8 +81,10 @@ func configure(text: String, chosen_method: Dictionary, locations: Array[Diction
 	_updating = true
 	editor.text = text
 	_marked_line = -1
+	selected = -1
 	_updating = false
-	select_anchor(index)
+	if index >= 0:
+		select_anchor(index)
 
 
 func select_anchor(index: int) -> void:
