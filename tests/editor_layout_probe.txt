@@ -29,6 +29,27 @@ func _run_layout_probe() -> void:
 	if code_timeline.inspector.size.x > code_timeline.graph.size.x + 4:
 		failures += 1
 		push_error("Inspector wider than timeline")
+	code_timeline.source_editor.set_caret_line(0)
+	code_timeline._return_source_context()
+	if code_timeline.source_editor.get_caret_line() != int(document.operations[0].line) - 1:
+		failures += 1
+		push_error("Return to context did not locate selected call")
+	var saved_source: String = code_timeline.source_editor.text
+	code_timeline.source_editor.text = saved_source + "# extra line\n".repeat(160)
+	code_timeline._source_text_changed()
+	for count in 4:
+		await get_tree().process_frame
+	code_timeline._sync_source_scroll_routing()
+	if code_timeline.source_editor.mouse_force_pass_scroll_events:
+		failures += 1
+		push_error("Long source must capture wheel scrolling")
+	if not code_timeline._source_context.disabled:
+		failures += 1
+		push_error("Changed source must disable stale context navigation")
+	code_timeline.source_editor.text = saved_source
+	code_timeline._source_text_changed()
+	for count in 3:
+		await get_tree().process_frame
 	code_timeline._open_move()
 	for count in 4:
 		await get_tree().process_frame

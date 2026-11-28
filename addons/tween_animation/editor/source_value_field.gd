@@ -94,6 +94,11 @@ func build(title: String, expression: String, sample: Variant, parameters: Array
 	fields.add_theme_constant_override("h_separation", 4)
 	fields.add_theme_constant_override("v_separation", 4)
 	add_child(fields)
+	if compact:
+		label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		fields.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fields.custom_minimum_size.x = 80
+		fields.reparent(heading)
 	_rebuild_fields()
 	_sync_mode()
 	set_parameter_context(title.get_slice(" ·", 0).to_lower(), "", "")

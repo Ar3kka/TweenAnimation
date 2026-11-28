@@ -40,6 +40,7 @@ var _source_path := ""
 var _source_dirty := false
 var _source_snapshot := ""
 var _source_save: Button
+var _source_context: Button
 var _source_origin: Button
 var _source_discard: Button
 var _busy := false
@@ -123,7 +124,7 @@ func build(editor_plugin: EditorPlugin) -> void:
 	inspector_scroll = ScrollContainer.new()
 	inspector_scroll.custom_minimum_size.y = 100
 	inspector_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	inspector_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	inspector_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	split.add_child(inspector_scroll)
 	inspector = HBoxContainer.new()
 	inspector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -145,11 +146,14 @@ func build(editor_plugin: EditorPlugin) -> void:
 	_source_save = _button(source_tools, "Save draft", "Save", _save_source_draft)
 	_source_discard = _button(source_tools, "Discard draft", "Reload", _discard_source_draft)
 	_source_origin = _button(source_tools, "Source origin", "Script", _open_in_editor)
+	_source_context = _button(source_tools, "Return to context", "Reload", _return_source_context)
 	source_editor = CodeEdit.new()
 	source_editor.custom_minimum_size.y = 110
 	source_editor.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	source_editor.gutters_draw_line_numbers = true
 	source_editor.text_changed.connect(_source_text_changed)
+	source_editor.resized.connect(_sync_source_scroll_routing)
+	source_editor.get_v_scroll_bar().changed.connect(_sync_source_scroll_routing)
 	source_panel.add_child(source_editor)
 	_style_source()
 	_update_source_actions()
@@ -445,7 +449,7 @@ func _select_operation(index: int) -> void:
 	jump_button.disabled = false
 	var header := VBoxContainer.new()
 	header.custom_minimum_size.x = 210
-	header.add_theme_constant_override("separation", 8)
+	header.add_theme_constant_override("separation", 4)
 	var managed: bool = _operation.helper
 	var receiver_name := str(_operation.receiver).get_slice(".", 0)
 	var receiver_binding := str(_operation.bindings.get(receiver_name, ""))
@@ -511,12 +515,27 @@ func _select_operation(index: int) -> void:
 		header.add_child(_detail_notice("Read-only · unverified receiver", "Visual edits are disabled until the Tween/helper receiver can be verified."))
 	var schema: Dictionary = MODEL.schemas().get(_operation.api, {})
 	var defaults: Array = schema.get("default_args", [])
-	var parameters := HFlowContainer.new()
-	parameters.custom_minimum_size.x = 360
-	parameters.add_theme_constant_override("h_separation", 12)
-	parameters.add_theme_constant_override("v_separation", 8)
+	var parameters := GridContainer.new()
+	parameters.columns = 1
+	parameters.custom_minimum_size.x = 300
+	parameters.add_theme_constant_override("h_separation", 6)
+	parameters.add_theme_constant_override("v_separation", 6)
 	parameters.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inspector.add_child(parameters)
+	var fit_parameters := func():
+		var cell_width := 160.0
+		for cell in parameters.get_children():
+			cell_width = maxf(cell_width, cell.get_combined_minimum_size().x)
+		var available := inspector_scroll.size.x - inspector.get_theme_constant("separation") * maxi(0, inspector.get_child_count() - 1)
+		for sibling in inspector.get_children():
+			if sibling != parameters:
+				available -= sibling.get_combined_minimum_size().x
+		parameters.custom_minimum_size.x = cell_width
+		var columns := clampi(int((available + 6.0) / (cell_width + 6.0)), 1, mini(4, maxi(1, parameters.get_child_count())))
+		if parameters.columns != columns:
+			parameters.columns = columns
+		_fit_inspector_height.call_deferred()
+	parameters.resized.connect(fit_parameters)
 	var names: Array = _operation.names
 	for argument_index in names.size():
 		var name := str(names[argument_index])
@@ -537,7 +556,7 @@ func _select_operation(index: int) -> void:
 		var field = FIELD.new()
 		field.build(name + (" · seconds" if "duration" in name or name == "interval" else ""), expression, sample, _operation.method.parameters, OPTIONS.properties(selected_node), false, true)
 		field.set_parameter_context(name, str(_operation.property), str(_operation.api))
-		field.custom_minimum_size.x = 140
+		field.custom_minimum_size.x = 0
 		var value_panel := PanelContainer.new()
 		var value_style := StyleBoxFlat.new()
 		var editor := EditorInterface.get_base_control()
@@ -545,7 +564,10 @@ func _select_operation(index: int) -> void:
 		value_style.border_color = editor.get_theme_color("font_color", "Label") * Color(1, 1, 1, 0.15)
 		value_style.set_border_width_all(1)
 		value_style.set_corner_radius_all(6)
-		value_style.set_content_margin_all(10)
+		value_style.content_margin_left = 8
+		value_style.content_margin_right = 8
+		value_style.content_margin_top = 6
+		value_style.content_margin_bottom = 6
 		value_panel.add_theme_stylebox_override("panel", value_style)
 		value_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -553,6 +575,7 @@ func _select_operation(index: int) -> void:
 		value_panel.add_child(field)
 		parameters.add_child(value_panel)
 		_fields[argument_index] = field
+	fit_parameters.call_deferred()
 	var actions := VBoxContainer.new()
 	actions.custom_minimum_size.x = 140
 	actions.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -595,7 +618,7 @@ func _inspector_card(content: Control, expand: bool = true) -> void:
 	style.border_color = editor.get_theme_color("font_color", "Label") * Color(1, 1, 1, 0.12)
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(7)
-	style.set_content_margin_all(10)
+	style.set_content_margin_all(8)
 	panel.add_theme_stylebox_override("panel", style)
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL if expand else Control.SIZE_SHRINK_BEGIN
 	panel.add_child(content)
@@ -1285,8 +1308,27 @@ func _fit_source_height() -> void:
 	source_editor.custom_minimum_size.y = clampi(desired, 110, 420)
 
 
+func _sync_source_scroll_routing() -> void:
+	if not is_instance_valid(source_editor):
+		return
+	var scrollbar := source_editor.get_v_scroll_bar()
+	# Keep wheel events inside a scrollable source editor. If all lines fit,
+	# let the enclosing workspace scroll naturally instead.
+	source_editor.mouse_force_pass_scroll_events = scrollbar.max_value - scrollbar.page <= scrollbar.min_value + 0.5
+
+
+func _return_source_context() -> void:
+	if _source_dirty or _operation.is_empty() or _source_path != _operation.path:
+		return
+	_highlight_selected_source()
+	source_editor.set_caret_line(clampi(int(_operation.line) - 1, 0, source_editor.get_line_count() - 1))
+	source_editor.center_viewport_to_caret()
+	source_editor.grab_focus()
+
+
 func _source_text_changed() -> void:
 	_fit_source_height()
+	_sync_source_scroll_routing.call_deferred()
 	_source_dirty = source_editor.text != _source_snapshot
 	_update_source_actions()
 	_highlight_selected_source()
@@ -1297,6 +1339,8 @@ func _update_source_actions() -> void:
 	_source_save.disabled = not has_source or not _source_dirty
 	_source_discard.disabled = not has_source or not _source_dirty
 	_source_origin.disabled = not has_source
+	_source_context.disabled = not has_source or _source_dirty or _operation.is_empty() or _source_path != _operation.get("path", "")
+	_source_context.tooltip_text = "Return to the selected Tween call and its highlighted source lines" if not _source_dirty else "Save or discard edits to restore exact source context"
 	_source_save.tooltip_text = "Save your source edits" if _source_dirty else "No changes to save"
 	_source_discard.tooltip_text = "Reload the saved source" if _source_dirty else "No changes to discard"
 
