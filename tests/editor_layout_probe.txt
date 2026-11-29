@@ -28,7 +28,20 @@ func _run_layout_probe() -> void:
 			push_error("Collapsed inspector label: " + label.text)
 	if code_timeline.inspector.size.x > code_timeline.graph.size.x + 4:
 		failures += 1
-		push_error("Inspector wider than timeline")
+		push_error("Inspector wider than timeline: " + str(code_timeline.inspector.size) + " graph " + str(code_timeline.graph.size))
+		for item in code_timeline.inspector.get_children():
+			print("DETAIL SIZE ", item.get_class(), " ", item.size, " minimum ", item.get_combined_minimum_size())
+	var detail_header = code_timeline.inspector.get_child(0).get_child(0)
+	if detail_header.get_child_count() != 2:
+		failures += 1
+		push_error("Identity details must have exactly two rows")
+	var direct_field = preload("res://addons/tween_animation/editor/source_value_field.gd").new()
+	code_timeline.add_child(direct_field)
+	direct_field.build("Scale", "", 0.0, [{"name": "amount", "type": "float"}], PackedStringArray(), false, true)
+	if direct_field.picker.visible or not direct_field.fields.visible:
+		failures += 1
+		push_error("Default values must be directly editable without a mode picker")
+	direct_field.queue_free()
 	code_timeline.source_editor.set_caret_line(0)
 	code_timeline._return_source_context()
 	if code_timeline.source_editor.get_caret_line() != int(document.operations[0].line) - 1:

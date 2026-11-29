@@ -63,7 +63,7 @@ func build(title: String, expression: String, sample: Variant, parameters: Array
 	_add_mode("Value", "constant")
 	if allow_relative and typeof(_value) in [TYPE_FLOAT, TYPE_INT, TYPE_VECTOR2, TYPE_VECTOR3, TYPE_COLOR]:
 		_add_mode("Offset from current · evaluated when called", "relative")
-	if not parameters.is_empty() and not (compact and parsed.ok):
+	if not parameters.is_empty() and not (compact and (parsed.ok or expression.is_empty())):
 		_add_mode("Method parameter", "parameter")
 	if allow_relative and not properties.is_empty():
 		_add_mode("Selected node property · evaluated when called", "property")

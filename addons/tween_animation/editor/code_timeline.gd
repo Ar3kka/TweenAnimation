@@ -494,42 +494,40 @@ func _select_operation(index: int) -> void:
 	property_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	property_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	property_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	property_label.tooltip_text = "Animated property" + (" on " + str(_operation.target.name) if is_instance_valid(_operation.target) else " · runtime target")
+	property_label.tooltip_text = "Animated property: " + str(_operation.property) + (" on " + str(_operation.target.name) if is_instance_valid(_operation.target) else " · runtime target")
 	var method_link := LinkButton.new()
 	method_link.text = str(_operation.api) + "()  ↗"
-	method_link.add_theme_font_size_override("font_size", 17)
+	method_link.add_theme_font_size_override("font_size", 14)
 	method_link.tooltip_text = "Open this function's documentation"
 	method_link.add_theme_color_override("font_color", Color("92ccef"))
 	method_link.add_theme_color_override("font_hover_color", Color("b8e3ff"))
 	method_link.pressed.connect(func(): plugin.call("open_tween_documentation", str(_operation.api), bool(_operation.helper)))
 	header.add_child(identity)
-	var metadata := HFlowContainer.new()
-	metadata.add_theme_constant_override("h_separation", 8)
-	metadata.add_theme_constant_override("v_separation", 2)
+	var metadata := HBoxContainer.new()
+	metadata.add_theme_constant_override("separation", 8)
 	metadata.add_child(method_link)
-	property_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-	metadata.add_child(property_label)
+	property_label.clip_text = true
+	property_label.custom_minimum_size.x = 40
+	identity.add_child(property_label)
 	header.add_child(metadata)
 	method_link.tooltip_text += "\n" + _operation.path + " · " + str(_operation.method.name) + "() · L" + str(_operation.line)
 	_inspector_card(header, false)
 	var notices := PackedStringArray()
 	var explanations := PackedStringArray()
 	if not _operation.relevant and not _operation.get("related_sequence", false):
-		notices.append("Possible target match")
-		explanations.append("Source analysis cannot prove the target binding.")
+		notices.append("Possible match")
+		explanations.append("Possible target match: source analysis cannot prove the target binding.")
 	if _operation.start == null:
-		notices.append("Runtime timing")
-		explanations.append("Computed values or control flow prevent an exact start time.")
+		notices.append("Runtime")
+		explanations.append("Runtime timing: computed values or control flow prevent an exact start time.")
 	if not _operation.verified:
 		notices.append("Read-only · unverified receiver")
-		explanations.append("Visual edits are disabled until the Tween/helper receiver can be verified.")
+		explanations.append("Read-only · unverified receiver: visual edits are disabled until the Tween/helper receiver can be verified.")
 	for notice_index in notices.size():
 		var notice := _detail_notice(notices[notice_index], explanations[notice_index])
 		notice.autowrap_mode = TextServer.AUTOWRAP_OFF
 		notice.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		metadata.add_child(notice)
-	# Short statuses share the method/property row; longer warnings flow intact.
-	metadata.custom_minimum_size.x = 240
 	var schema: Dictionary = MODEL.schemas().get(_operation.api, {})
 	var defaults: Array = schema.get("default_args", [])
 	var parameters := GridContainer.new()
