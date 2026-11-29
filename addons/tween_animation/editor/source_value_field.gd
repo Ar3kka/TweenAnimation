@@ -16,6 +16,7 @@ var property_picker: OptionButton
 var type_picker: OptionButton
 var dirty := false
 var _expression := ""
+var _preserve_expression := false
 var _parameter := ""
 var _property := ""
 var _components := PackedFloat64Array()
@@ -58,12 +59,11 @@ func build(title: String, expression: String, sample: Variant, parameters: Array
 	picker = OptionButton.new()
 	picker.fit_to_longest_item = false
 	picker.custom_minimum_size.x = 140 if compact else 220
-	if not expression.is_empty() and not parsed.ok:
-		_add_mode("Runtime expression · keep", "keep")
+	_preserve_expression = not expression.is_empty() and not parsed.ok
 	_add_mode("Value", "constant")
 	if allow_relative and typeof(_value) in [TYPE_FLOAT, TYPE_INT, TYPE_VECTOR2, TYPE_VECTOR3, TYPE_COLOR]:
 		_add_mode("Offset from current · evaluated when called", "relative")
-	if not parameters.is_empty() and not (compact and (parsed.ok or expression.is_empty())):
+	if not parameters.is_empty() and not compact:
 		_add_mode("Method parameter", "parameter")
 	if allow_relative and not properties.is_empty():
 		_add_mode("Selected node property · evaluated when called", "property")
@@ -71,9 +71,9 @@ func build(title: String, expression: String, sample: Variant, parameters: Array
 	picker.visible = _modes.size() > 1
 	add_child(picker)
 	runtime_label = Label.new()
-	runtime_label.text = expression
+	runtime_label.text = "Expression: " + expression + " (editing replaces it)"
 	runtime_label.clip_text = true
-	runtime_label.tooltip_text = expression
+	runtime_label.tooltip_text = "Original runtime expression: " + expression + "\nKept unchanged until you edit this parameter. The fields show a sample value, not its computed runtime result."
 	runtime_label.custom_minimum_size.x = 140 if compact else 220
 	runtime_label.add_theme_font_override("font", EditorInterface.get_base_control().get_theme_font("source", "EditorFonts"))
 	add_child(runtime_label)
@@ -202,7 +202,7 @@ func _add_mode(label: String, mode: String) -> void:
 
 func _sync_mode() -> void:
 	var mode := _modes[picker.selected]
-	runtime_label.visible = mode == "keep"
+	runtime_label.visible = _preserve_expression and not dirty
 	fields.visible = mode in ["constant", "relative"]
 	parameter_picker.visible = mode == "parameter"
 	property_picker.visible = mode == "property"
@@ -211,6 +211,8 @@ func _sync_mode() -> void:
 
 func _mark_dirty() -> void:
 	dirty = true
+	if is_instance_valid(runtime_label):
+		runtime_label.hide()
 	changed.emit()
 
 
@@ -277,7 +279,7 @@ func _rebuild_fields() -> void:
 
 
 func data() -> Dictionary:
-	var mode := _modes[picker.selected]
+	var mode := "keep" if _preserve_expression and not dirty else _modes[picker.selected]
 	return {"mode": mode, "text": _expression, "value": _value, "name": parameter_picker.get_item_metadata(parameter_picker.selected) if parameter_picker.selected >= 0 else "", "property": property_picker.get_item_text(property_picker.selected) if property_picker.selected >= 0 else ""}
 
 

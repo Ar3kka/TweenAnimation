@@ -42,6 +42,18 @@ func _run_layout_probe() -> void:
 		failures += 1
 		push_error("Default values must be directly editable without a mode picker")
 	direct_field.queue_free()
+	var runtime_field = preload("res://addons/tween_animation/editor/source_value_field.gd").new()
+	code_timeline.add_child(runtime_field)
+	runtime_field.build("Scale", "target.scale * amount", Vector2.ONE, [{"name": "amount", "type": "float"}], PackedStringArray(), false, true)
+	if runtime_field.picker.visible or not runtime_field.fields.visible or runtime_field.data().mode != "keep":
+		failures += 1
+		push_error("Runtime expressions must allow direct editing while preserving untouched source")
+	runtime_field.fields.get_child(0).value = 2.0
+	if runtime_field.data().mode != "constant" or runtime_field.data().value.x != 2.0:
+		failures += 1
+		push_error("Direct runtime value edit must replace the expression without a mode selection")
+	runtime_field.queue_free()
+
 	code_timeline.source_editor.set_caret_line(0)
 	code_timeline._return_source_context()
 	if code_timeline.source_editor.get_caret_line() != int(document.operations[0].line) - 1:
