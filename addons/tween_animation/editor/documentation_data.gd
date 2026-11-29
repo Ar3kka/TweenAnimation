@@ -773,8 +773,8 @@ const SOURCE := {
 		"title": "Inspect, edit and move Tween calls",
 		"summary": "A source call remains the source of truth.",
 		"steps": [
-			"Select a Tween call in the timeline to inspect its method, source line, parameters and runtime bindings.",
-			"Choose Value, Offset, Method parameter or Node property instead of typing an expression. Apply changes only edited arguments.",
+			"Select a Tween call to edit its parameters directly. Its name is on the first row; the linked method and animated property are on the second. Tweenimator-related cards use a subtle accent; regular Godot Tween cards stay neutral. Hover the info (i) icon for the origin, receiver, property and runtime/read-only details.",
+			"Edit values directly, then Apply values. Runtime expressions stay unchanged until you edit their fields; editing replaces that expression with your chosen value. No keep/edit selector is needed.",
 			"Move this call changes statement placement inside the same method. Source line opens the actual script at its call.",
 			"Rescan refreshes timeline entries after external edits. Save Godot script buffers first; stale edits are rejected. Undo restores the prior source."
 		],
@@ -797,8 +797,8 @@ const SOURCE := {
 		"title": "Inspect, edit and move Tween calls",
 		"summary": "A source call remains the source of truth.",
 		"steps": [
-			"Select a Tween call in the timeline to inspect its method, source line, parameters and runtime bindings.",
-			"Choose Value, Offset, Method parameter or Node property instead of typing an expression. Apply changes only edited arguments.",
+			"Select a Tween call to edit its parameters directly. Its name is on the first row; the linked method and animated property are on the second. Tweenimator-related cards use a subtle accent; regular Godot Tween cards stay neutral. Hover the info (i) icon for the origin, receiver, property and runtime/read-only details.",
+			"Edit values directly, then Apply values. Runtime expressions stay unchanged until you edit their fields; editing replaces that expression with your chosen value. No keep/edit selector is needed.",
 			"Move this call changes statement placement inside the same method. Source line opens the actual script at its call.",
 			"Rescan refreshes timeline entries after external edits. Save Godot script buffers first; stale edits are rejected. Undo restores the prior source."
 		],

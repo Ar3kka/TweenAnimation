@@ -456,20 +456,8 @@ func _select_operation(index: int) -> void:
 	for binding in _operation.bindings:
 		if ("Tweenimator" in str(_operation.bindings[binding]) or "tweenimator.gd" in str(_operation.bindings[binding])) and receiver_binding.begins_with(str(binding) + "."):
 			managed = true
-	var badge := _label("TWEENIMATOR" if managed else "GODOT TWEEN", 12)
-	badge.modulate = Color("72d7bb") if managed else Color("a5b7cc")
-	badge.autowrap_mode = TextServer.AUTOWRAP_OFF
 	var identity := HBoxContainer.new()
-	identity.add_theme_constant_override("separation", 8)
-	var kind_icon := TextureRect.new()
-	kind_icon.texture = plugin.get("addon_icon") if managed else _icon("Animation")
-	kind_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	kind_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	kind_icon.custom_minimum_size = Vector2(20, 20)
-	kind_icon.modulate = badge.modulate
-	identity.add_child(kind_icon)
-	kind_icon.tooltip_text = badge.text
-	badge.queue_free()
+	identity.add_theme_constant_override("separation", 6)
 	var tween_name := WRITER.tween_display_name(_document_source(_operation.path), _operation)
 	var name_edit := LineEdit.new()
 	name_edit.text = tween_name
@@ -482,8 +470,12 @@ func _select_operation(index: int) -> void:
 	rename.icon = _icon("Edit")
 	rename.tooltip_text = "Apply name and update references"
 	rename.disabled = true
+	rename.hide()
 	identity.add_child(rename)
-	name_edit.text_changed.connect(func(text: String): rename.disabled = text.strip_edges().is_empty() or text == tween_name or not _operation.verified)
+	name_edit.text_changed.connect(func(text: String):
+		rename.disabled = text.strip_edges().is_empty() or text == tween_name or not _operation.verified
+		rename.visible = text != tween_name
+	)
 	var rename_call := func():
 		var original := _document_source(_operation.path)
 		var result := WRITER.rename_identity(original, _operation, name_edit.text)
@@ -508,10 +500,10 @@ func _select_operation(index: int) -> void:
 	metadata.add_child(method_link)
 	property_label.clip_text = true
 	property_label.custom_minimum_size.x = 40
-	identity.add_child(property_label)
+	metadata.add_child(property_label)
 	header.add_child(metadata)
 	method_link.tooltip_text += "\n" + _operation.path + " · " + str(_operation.method.name) + "() · L" + str(_operation.line)
-	_inspector_card(header, false)
+	_inspector_card(header, false, managed)
 	var notices := PackedStringArray()
 	var explanations := PackedStringArray()
 	if not _operation.relevant and not _operation.get("related_sequence", false):
@@ -523,11 +515,27 @@ func _select_operation(index: int) -> void:
 	if not _operation.verified:
 		notices.append("Read-only · unverified receiver")
 		explanations.append("Read-only · unverified receiver: visual edits are disabled until the Tween/helper receiver can be verified.")
+	var info := Button.new()
+	info.name = "TweenInfo"
+	info.icon = _icon("NodeInfo")
+	info.flat = true
+	info.focus_mode = Control.FOCUS_NONE
+	info.mouse_default_cursor_shape = Control.CURSOR_HELP
+	var legend := PackedStringArray([
+		"Tweenimator-related Tween (accented card)" if managed else "Regular Godot Tween (neutral card)",
+		"Accent identifies Tweenimator helpers or a receiver managed through Tweenimator; it does not change playback.",
+		"Name: " + tween_name,
+		"Property: " + str(_operation.property),
+		"Method: " + str(_operation.api) + "()",
+		"Source: " + _operation.path + " : " + str(_operation.line),
+		"Function: " + str(_operation.method.name) + "()",
+		"Receiver: " + str(_operation.receiver),
+		"Relationship: " + str(_operation.get("relationship", "Independent"))
+	])
 	for notice_index in notices.size():
-		var notice := _detail_notice(notices[notice_index], explanations[notice_index])
-		notice.autowrap_mode = TextServer.AUTOWRAP_OFF
-		notice.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-		metadata.add_child(notice)
+		legend.append(notices[notice_index] + ": " + explanations[notice_index])
+	info.tooltip_text = "\n".join(legend)
+	identity.add_child(info)
 	var schema: Dictionary = MODEL.schemas().get(_operation.api, {})
 	var defaults: Array = schema.get("default_args", [])
 	var parameters := GridContainer.new()
@@ -654,12 +662,16 @@ func _fit_inspector_height() -> void:
 		inspector_scroll.custom_minimum_size.y = height
 
 
-func _inspector_card(content: Control, expand: bool = true) -> void:
+func _inspector_card(content: Control, expand: bool = true, managed: bool = false) -> void:
 	var panel := PanelContainer.new()
 	var editor := EditorInterface.get_base_control()
 	var style := StyleBoxFlat.new()
 	style.bg_color = editor.get_theme_color("dark_color_1", "Editor")
 	style.border_color = editor.get_theme_color("font_color", "Label") * Color(1, 1, 1, 0.12)
+	if managed:
+		var accent := editor.get_theme_color("accent_color", "Editor")
+		style.bg_color = style.bg_color.lerp(accent, 0.10)
+		style.border_color = accent * Color(1, 1, 1, 0.55)
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(7)
 	style.set_content_margin_all(8)
