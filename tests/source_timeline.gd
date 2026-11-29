@@ -161,6 +161,9 @@ public partial class Actor : Node2D {
  var inline_lines := WRITER.source_highlight_lines(inline_base,inline_doc.operations[0])
  check(1 in inline_lines and 3 in inline_lines,"Source preview highlights global Tweenimator and selected inline call")
  check(WRITER.source_highlight_lines(inline_base+"# unsaved edit",inline_doc.operations[0]).is_empty(),"Stale source ranges are not highlighted")
+ var call_lines := WRITER.source_call_highlight_lines(inline_base, inline_doc.operations[0])
+ check(3 in call_lines and not 1 in call_lines, "Selected call highlight excludes the global Tweenimator context")
+ check(WRITER.source_call_highlight_lines(inline_base+"# changed",inline_doc.operations[0]).is_empty(), "Stale call ranges are not highlighted")
  var variable_base := "extends Node2D\nvar animations := Tweenimator.new()\nfunc animate() -> void:\n var intro := 1\n pass\n"
  var variable_doc := MODEL.analyze(variable_base,"res://variables.gd",owner,owner)
  var local_next := WRITER.insert_property(variable_base,variable_doc.methods[0],{"kind":"end"},owner,"position",relative,duration,interval,"own",{"instance":"animations","name":"intro","store":false})

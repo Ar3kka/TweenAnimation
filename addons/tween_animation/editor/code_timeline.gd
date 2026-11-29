@@ -1530,7 +1530,12 @@ func _highlight_selected_source() -> void:
 	var color := EditorInterface.get_base_control().get_theme_color("font_color", "Label")
 	for line in WRITER.source_highlight_lines(source_editor.text, _operation):
 		if line < source_editor.get_line_count():
-			source_editor.set_line_background_color(line, Color(color, 0.12))
+			source_editor.set_line_background_color(line, Color(color, 0.07))
+	# Paint the exact selected call last so its emphasis wins over its context.
+	var accent := EditorInterface.get_base_control().get_theme_color("accent_color", "Editor")
+	for line in WRITER.source_call_highlight_lines(source_editor.text, _operation):
+		if line < source_editor.get_line_count():
+			source_editor.set_line_background_color(line, Color(accent, 0.25))
 
 
 func _style_source() -> void:

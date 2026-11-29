@@ -470,6 +470,23 @@ static func tween_display_name(source: String, operation: Dictionary) -> String:
 	return receiver if receiver.is_valid_identifier() else "Unnamed Tween"
 
 
+## Exact call range, distinct from declarations and enclosing callback statements.
+static func source_call_highlight_lines(source: String, operation: Dictionary) -> PackedInt32Array:
+	var lines := PackedInt32Array()
+	if operation.is_empty() or source.sha256_text() != operation.get("hash", ""):
+		return lines
+	var call: Dictionary = operation.get("call", {})
+	if not call.has("start") or not call.has("end"):
+		return lines
+	var first := int(call.start)
+	var last := mini(int(call.end), source.length())
+	if first < 0 or first >= last:
+		return lines
+	for line in range(SYNTAX.line_at(source, first) - 1, SYNTAX.line_at(source, last - 1)):
+		lines.append(line)
+	return lines
+
+
 static func source_highlight_lines(source: String, operation: Dictionary) -> PackedInt32Array:
 	var lines := PackedInt32Array()
 	if operation.is_empty() or source.sha256_text() != operation.get("hash", ""):

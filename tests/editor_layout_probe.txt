@@ -31,6 +31,12 @@ func _run_layout_probe() -> void:
 		push_error("Inspector wider than timeline: " + str(code_timeline.inspector.size) + " graph " + str(code_timeline.graph.size))
 		for item in code_timeline.inspector.get_children():
 			print("DETAIL SIZE ", item.get_class(), " ", item.size, " minimum ", item.get_combined_minimum_size())
+	var call_line := int(document.operations[0].line) - 1
+	var primary_color: Color = code_timeline.source_editor.get_line_background_color(call_line)
+	var context_color: Color = code_timeline.source_editor.get_line_background_color(1)
+	if primary_color == context_color or primary_color.a <= context_color.a:
+		failures += 1
+		push_error("Selected Tween call must stand out from its source context")
 	var detail_header = code_timeline.inspector.get_child(0).get_child(0)
 	if detail_header.get_child_count() != 2:
 		failures += 1
