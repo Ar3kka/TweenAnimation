@@ -200,6 +200,7 @@ func _build_node_summary() -> void:
 	_tween_count = _label("0 Tween calls", 14)
 	_tween_count.autowrap_mode = TextServer.AUTOWRAP_OFF
 	row.add_child(_tween_count)
+	row.resized.connect(_fit_node_name)
 	add_child(_node_summary)
 	_update_node_summary()
 
@@ -216,7 +217,28 @@ func _update_node_summary() -> void:
 	_tween_count.text = "%d Tween call%s" % [operations.size(), "" if operations.size() == 1 else "s"]
 	_node_hint.text = "Add Tween to choose a method and edit its animation." if has_node and operations.is_empty() else ("" if has_node else "Select a node in the Scene tree to map its Tween calls.")
 	_node_hint.tooltip_text = _node_hint.text
+	_node_hint.visible = not _node_hint.text.is_empty()
+	_fit_node_name.call_deferred()
 
+
+
+func _fit_node_name() -> void:
+	if not is_instance_valid(description):
+		return
+	var row := description.get_parent() as HBoxContainer
+	var available := row.size.x
+	var visible_count := 0
+	for child in row.get_children():
+		if not child.visible:
+			continue
+		visible_count += 1
+		if child != description and child != _node_hint:
+			available -= child.get_combined_minimum_size().x
+	available -= row.get_theme_constant("separation") * maxi(0, visible_count - 1)
+	var font := description.get_theme_font("font")
+	var text_width := ceilf(font.get_string_size(description.text, HORIZONTAL_ALIGNMENT_LEFT, -1, description.get_theme_font_size("font_size")).x) + 2
+	# The node name gets its natural width first; optional hints use the remainder.
+	description.custom_minimum_size.x = clampf(text_width, 90, maxf(90, available))
 
 
 func set_content_mode(value: int) -> void:
