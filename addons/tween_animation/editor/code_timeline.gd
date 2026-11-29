@@ -781,7 +781,8 @@ func _details_source(path: String, line: int) -> void:
 	if script == null and ResourceLoader.exists(path) and (not path.ends_with(".cs") or ClassDB.class_exists("CSharpScript")):
 		script = load(path) as Script
 	if script != null:
-		plugin.get_editor_interface().edit_script(script, maxi(0, line - 1), 0, true)
+		# EditorInterface uses one-based lines; CodeEdit uses zero-based lines.
+		plugin.get_editor_interface().edit_script(script, maxi(1, line), 0, true)
 		plugin.get_editor_interface().set_main_screen_editor("Script")
 	else:
 		# Standard Godot can still show C# source without the .NET script editor.
@@ -1594,12 +1595,11 @@ func _jump_source() -> void:
 func _open_in_editor() -> void:
 	if _source_path.is_empty():
 		return
-	var script: Script = load(_source_path)
-	if script == null:
-		_message("Source navigation for C# requires Godot .NET.")
-		return
-	plugin.get_editor_interface().edit_script(script, int(_operation.get("line", 1)) - 1, 0, true)
-	plugin.get_editor_interface().set_main_screen_editor("Script")
+	var line := int(_operation.get("line", 1))
+	if _source_dirty:
+		# The unsaved draft can have shifted lines; the disk origin remains unchanged.
+		_message("Opening the saved source at the selected Tween call. Unsaved draft edits remain in Tweenimation.")
+	_details_source(_source_path, line)
 
 
 func _save_source_draft() -> void:
