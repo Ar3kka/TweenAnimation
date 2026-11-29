@@ -1525,17 +1525,19 @@ func _update_source_actions() -> void:
 func _highlight_selected_source() -> void:
 	for line in source_editor.get_line_count():
 		source_editor.set_line_background_color(line, Color.TRANSPARENT)
-	if _source_dirty:
-		return
+	var revision := WRITER.source_draft_lines(_source_snapshot, source_editor.text)
+	var mapping: Dictionary = revision.mapping
 	var color := EditorInterface.get_base_control().get_theme_color("font_color", "Label")
-	for line in WRITER.source_highlight_lines(source_editor.text, _operation):
-		if line < source_editor.get_line_count():
-			source_editor.set_line_background_color(line, Color(color, 0.07))
-	# Paint the exact selected call last so its emphasis wins over its context.
+	for saved_line in WRITER.source_highlight_lines(_source_snapshot, _operation):
+		if mapping.has(saved_line):
+			source_editor.set_line_background_color(mapping[saved_line], Color(color, 0.07))
 	var accent := EditorInterface.get_base_control().get_theme_color("accent_color", "Editor")
-	for line in WRITER.source_call_highlight_lines(source_editor.text, _operation):
-		if line < source_editor.get_line_count():
-			source_editor.set_line_background_color(line, Color(accent, 0.25))
+	for saved_line in WRITER.source_call_highlight_lines(_source_snapshot, _operation):
+		if mapping.has(saved_line):
+			source_editor.set_line_background_color(mapping[saved_line], Color(accent, 0.25))
+	# Edits take precedence, while unchanged call/context lines keep their identity.
+	for line in revision.changed:
+		source_editor.set_line_background_color(line, Color(0.94, 0.65, 0.28, 0.20))
 
 
 func _style_source() -> void:

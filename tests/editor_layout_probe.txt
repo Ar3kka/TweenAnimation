@@ -85,6 +85,15 @@ func _run_layout_probe() -> void:
 		failures += 1
 		push_error("Return to context did not locate selected call")
 	var saved_source: String = code_timeline.source_editor.text
+	code_timeline.source_editor.text = "# draft insertion\n" + saved_source
+	code_timeline._source_text_changed()
+	if code_timeline.source_editor.get_line_background_color(call_line + 1) != primary_color or code_timeline.source_editor.get_line_background_color(2) != context_color:
+		failures += 1
+		push_error("Unchanged highlights must follow shifted draft lines")
+	var draft_color: Color = code_timeline.source_editor.get_line_background_color(0)
+	if draft_color == primary_color or draft_color == context_color or draft_color.a == 0:
+		failures += 1
+		push_error("Inserted draft lines need their own highlight color")
 	code_timeline.source_editor.text = saved_source + "# extra line\n".repeat(160)
 	code_timeline._source_text_changed()
 	for count in 4:

@@ -164,6 +164,13 @@ public partial class Actor : Node2D {
  var call_lines := WRITER.source_call_highlight_lines(inline_base, inline_doc.operations[0])
  check(3 in call_lines and not 1 in call_lines, "Selected call highlight excludes the global Tweenimator context")
  check(WRITER.source_call_highlight_lines(inline_base+"# changed",inline_doc.operations[0]).is_empty(), "Stale call ranges are not highlighted")
+ var draft_map := WRITER.source_draft_lines("head\ncontext\ncall\ntail", "# inserted\nhead\ncontext\ncall edited\ntail")
+ check(draft_map.mapping.get(1) == 2 and draft_map.mapping.get(3) == 4, "Draft insertion preserves shifted unchanged context")
+ check(0 in draft_map.changed and 3 in draft_map.changed and not 2 in draft_map.changed, "Only inserted and edited lines receive draft coloring")
+ var undo_map := WRITER.source_draft_lines(inline_base, inline_base)
+ check(undo_map.changed.is_empty() and undo_map.mapping.get(3) == 3, "Undo restores saved call highlighting")
+ var deletion_map := WRITER.source_draft_lines("head\nremoved\ncall\ntail", "head\ncall\ntail")
+ check(deletion_map.mapping.get(2) == 1 and deletion_map.changed.is_empty(), "Deleting a line preserves following unchanged call")
  var variable_base := "extends Node2D\nvar animations := Tweenimator.new()\nfunc animate() -> void:\n var intro := 1\n pass\n"
  var variable_doc := MODEL.analyze(variable_base,"res://variables.gd",owner,owner)
  var local_next := WRITER.insert_property(variable_base,variable_doc.methods[0],{"kind":"end"},owner,"position",relative,duration,interval,"own",{"instance":"animations","name":"intro","store":false})

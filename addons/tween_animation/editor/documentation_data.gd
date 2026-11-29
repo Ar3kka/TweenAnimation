@@ -774,7 +774,7 @@ const SOURCE := {
 		"summary": "A source call remains the source of truth.",
 		"steps": [
 			"Select a Tween call to edit its parameters directly. The animated property leads the card in larger text, with its method documentation link beside it. The Tween name and info button sit underneath. Tweenimator-related cards use a subtle accent; regular Godot Tween cards stay neutral. Click the info (i) icon to open a compact details window with source, target, receiver, creation, timing and editing status. Click linked source/function/creation locations to jump to code, or the resolved target to select it in Godot.",
-			"Edit values directly, then Apply values. Runtime expressions stay unchanged until you edit their fields; editing replaces that expression with your chosen value. No keep/edit selector is needed.",
+			"Edit values directly, then Apply values. Runtime expressions stay unchanged until you edit their fields; editing replaces that expression with your chosen value. No keep/edit selector is needed. In the source preview, faint highlights mark context, the accent marks the selected call, and amber marks unsaved edited or inserted lines. Unchanged highlights follow their lines while editing.",
 			"Move this call changes statement placement inside the same method. Source line opens the actual script at its call.",
 			"Rescan refreshes timeline entries after external edits. Save Godot script buffers first; stale edits are rejected. Undo restores the prior source."
 		],
@@ -798,7 +798,7 @@ const SOURCE := {
 		"summary": "A source call remains the source of truth.",
 		"steps": [
 			"Select a Tween call to edit its parameters directly. The animated property leads the card in larger text, with its method documentation link beside it. The Tween name and info button sit underneath. Tweenimator-related cards use a subtle accent; regular Godot Tween cards stay neutral. Click the info (i) icon to open a compact details window with source, target, receiver, creation, timing and editing status. Click linked source/function/creation locations to jump to code, or the resolved target to select it in Godot.",
-			"Edit values directly, then Apply values. Runtime expressions stay unchanged until you edit their fields; editing replaces that expression with your chosen value. No keep/edit selector is needed.",
+			"Edit values directly, then Apply values. Runtime expressions stay unchanged until you edit their fields; editing replaces that expression with your chosen value. No keep/edit selector is needed. In the source preview, faint highlights mark context, the accent marks the selected call, and amber marks unsaved edited or inserted lines. Unchanged highlights follow their lines while editing.",
 			"Move this call changes statement placement inside the same method. Source line opens the actual script at its call.",
 			"Rescan refreshes timeline entries after external edits. Save Godot script buffers first; stale edits are rejected. Undo restores the prior source."
 		],

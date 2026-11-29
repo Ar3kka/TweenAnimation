@@ -470,6 +470,74 @@ static func tween_display_name(source: String, operation: Dictionary) -> String:
 	return receiver if receiver.is_valid_identifier() else "Unnamed Tween"
 
 
+## Match saved lines to their draft positions without a quadratic diff table.
+## Unique line anchors plus unchanged gap edges preserve context after insertions.
+static func source_draft_lines(saved: String, draft: String) -> Dictionary:
+	var before := saved.split("\n")
+	var after := draft.split("\n")
+	var before_index := {}
+	var after_index := {}
+	for index in before.size():
+		before_index[before[index]] = index if not before_index.has(before[index]) else -1
+	for index in after.size():
+		after_index[after[index]] = index if not after_index.has(after[index]) else -1
+	var candidates: Array[Vector2i] = []
+	for index in before.size():
+		var new_index := int(after_index.get(before[index], -1))
+		if before_index[before[index]] == index and new_index >= 0:
+			candidates.append(Vector2i(index, new_index))
+	# Longest ordered chain excludes moved blocks from unchanged line matches.
+	var tails: Array[int] = []
+	var previous: Array[int] = []
+	for index in candidates.size():
+		var low := 0
+		var high := tails.size()
+		while low < high:
+			var middle := (low + high) / 2
+			if candidates[tails[middle]].y < candidates[index].y:
+				low = middle + 1
+			else:
+				high = middle
+		previous.append(tails[low - 1] if low > 0 else -1)
+		if low == tails.size():
+			tails.append(index)
+		else:
+			tails[low] = index
+	var anchors: Array[Vector2i] = []
+	var cursor := tails.back() if not tails.is_empty() else -1
+	while cursor >= 0:
+		anchors.append(candidates[cursor])
+		cursor = previous[cursor]
+	anchors.reverse()
+	anchors.append(Vector2i(before.size(), after.size()))
+	var mapping := {}
+	var old_start := 0
+	var new_start := 0
+	for anchor in anchors:
+		var old_end := anchor.x
+		var new_end := anchor.y
+		while old_start < old_end and new_start < new_end and before[old_start] == after[new_start]:
+			mapping[old_start] = new_start
+			old_start += 1
+			new_start += 1
+		while old_start < old_end and new_start < new_end and before[old_end - 1] == after[new_end - 1]:
+			old_end -= 1
+			new_end -= 1
+			mapping[old_end] = new_end
+		if anchor.x < before.size():
+			mapping[anchor.x] = anchor.y
+		old_start = anchor.x + 1
+		new_start = anchor.y + 1
+	var unchanged := {}
+	for old_line in mapping:
+		unchanged[mapping[old_line]] = true
+	var changed := PackedInt32Array()
+	for index in after.size():
+		if not unchanged.has(index):
+			changed.append(index)
+	return {"mapping": mapping, "changed": changed}
+
+
 ## Exact call range, distinct from declarations and enclosing callback statements.
 static func source_call_highlight_lines(source: String, operation: Dictionary) -> PackedInt32Array:
 	var lines := PackedInt32Array()
