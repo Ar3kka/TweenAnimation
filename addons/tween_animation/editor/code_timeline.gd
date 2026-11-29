@@ -523,12 +523,13 @@ func _select_operation(index: int) -> void:
 	if not _operation.verified:
 		notices.append("Read-only · unverified receiver")
 		explanations.append("Visual edits are disabled until the Tween/helper receiver can be verified.")
-	if not notices.is_empty():
-		var notice := _detail_notice(" · ".join(notices), "\n".join(explanations))
-		notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for notice_index in notices.size():
+		var notice := _detail_notice(notices[notice_index], explanations[notice_index])
+		notice.autowrap_mode = TextServer.AUTOWRAP_OFF
 		notice.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-		notice.custom_minimum_size.x = 200
-		header.add_child(notice)
+		metadata.add_child(notice)
+	# Short statuses share the method/property row; longer warnings flow intact.
+	metadata.custom_minimum_size.x = 240
 	var schema: Dictionary = MODEL.schemas().get(_operation.api, {})
 	var defaults: Array = schema.get("default_args", [])
 	var parameters := GridContainer.new()
