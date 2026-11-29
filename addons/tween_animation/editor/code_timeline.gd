@@ -521,20 +521,10 @@ func _select_operation(index: int) -> void:
 	info.flat = true
 	info.focus_mode = Control.FOCUS_NONE
 	info.mouse_default_cursor_shape = Control.CURSOR_HELP
-	var legend := PackedStringArray([
-		"Tweenimator-related Tween (accented card)" if managed else "Regular Godot Tween (neutral card)",
-		"Accent identifies Tweenimator helpers or a receiver managed through Tweenimator; it does not change playback.",
-		"Name: " + tween_name,
-		"Property: " + str(_operation.property),
-		"Method: " + str(_operation.api) + "()",
-		"Source: " + _operation.path + " : " + str(_operation.line),
-		"Function: " + str(_operation.method.name) + "()",
-		"Receiver: " + str(_operation.receiver),
-		"Relationship: " + str(_operation.get("relationship", "Independent"))
-	])
-	for notice_index in notices.size():
-		legend.append(notices[notice_index] + ": " + explanations[notice_index])
-	info.tooltip_text = "\n".join(legend)
+	info.tooltip_text = "Open Tween details: origin, target, timing and status"
+	info.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var detail_operation := _operation.duplicate()
+	info.pressed.connect(func(): _open_tween_details(detail_operation, managed, tween_name, notices, explanations))
 	identity.add_child(info)
 	var schema: Dictionary = MODEL.schemas().get(_operation.api, {})
 	var defaults: Array = schema.get("default_args", [])
@@ -644,6 +634,89 @@ static func prefer_horizontal_actions(available: float, cell_width: float, cell_
 	var horizontal_height := maxf(identity_height, maxf(button_height, horizontal_rows * (cell_height + 6.0) - 6.0))
 	var vertical_height := maxf(identity_height, maxf(button_count * (button_height + 4.0) - 4.0, vertical_rows * (cell_height + 6.0) - 6.0))
 	return horizontal_height <= vertical_height
+
+
+func _open_tween_details(operation: Dictionary, managed: bool, tween_name: String, notices: PackedStringArray, explanations: PackedStringArray) -> void:
+	var dialog := AcceptDialog.new()
+	dialog.name = "TweenDetails"
+	dialog.title = "Tween details"
+	dialog.get_ok_button().text = "Close"
+	dialog.exclusive = false
+	add_child(dialog)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(500, 360)
+	dialog.add_child(scroll)
+	var body := VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 8)
+	scroll.add_child(body)
+	var identity := _details_section(body, "Tweenimator" if managed else "Godot Tween", managed)
+	_details_row(identity, "NodeInfo", "Name", tween_name)
+	_details_row(identity, "Edit", "Property", str(operation.property))
+	var method := _button(identity, str(operation.api) + "()  -  Documentation", "Help", func(): plugin.call("open_tween_documentation", str(operation.api), bool(operation.helper)); dialog.queue_free())
+	method.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_details_row(identity, "NodeInfo", "Appearance", "Accented: Tweenimator helper or managed receiver." if managed else "Neutral: regular Godot Tween.")
+	var origin := _details_section(body, "Source and target")
+	_details_row(origin, "Script", "Source", str(operation.path) + ":" + str(operation.line))
+	_details_row(origin, "MemberMethod", "Function", str(operation.method.name) + "()")
+	_details_row(origin, "Node", "Target", str(operation.target.name) if is_instance_valid(operation.target) else str(operation.get("target_expression", "Unresolved at edit time")))
+	_details_row(origin, "Object", "Receiver", str(operation.receiver))
+	var creation: Dictionary = operation.get("creation", {})
+	for key in creation:
+		_details_row(origin, "Add", "Creation / " + str(key).capitalize(), str(creation[key]))
+	var playback := _details_section(body, "Playback and status")
+	_details_row(playback, "Animation", "Relationship", str(operation.get("relationship", "Independent")))
+	for spec in [["Timer", "Start", "start"], ["Timer", "Duration", "duration"], ["Pause", "Wait after", "interval"]]:
+		var value: Variant = operation.get(spec[2])
+		_details_row(playback, spec[0], spec[1], "Runtime-dependent" if value == null else str(value) + " s")
+	_details_row(playback, "Edit", "Editing", "Editable parameters" if operation.verified else "Read-only: receiver could not be verified")
+	for index in notices.size():
+		_details_row(playback, "NodeInfo", notices[index], explanations[index])
+	dialog.popup_centered_clamped(Vector2i(540, 600), 0.85)
+
+
+func _details_section(parent: VBoxContainer, title: String, managed: bool = false) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	var editor := EditorInterface.get_base_control()
+	style.bg_color = editor.get_theme_color("dark_color_1", "Editor")
+	style.border_color = editor.get_theme_color("accent_color", "Editor") * Color(1, 1, 1, 0.45) if managed else editor.get_theme_color("font_color", "Label") * Color(1, 1, 1, 0.12)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	style.set_content_margin_all(10)
+	panel.add_theme_stylebox_override("panel", style)
+	parent.add_child(panel)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 5)
+	panel.add_child(content)
+	content.add_child(_label(title, 15))
+	content.add_child(HSeparator.new())
+	return content
+
+
+func _details_row(parent: VBoxContainer, icon_name: String, title: String, value: String) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	parent.add_child(row)
+	var icon := TextureRect.new()
+	icon.texture = _icon(icon_name)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size = Vector2(16, 16)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(icon)
+	var label := _label(title, 12)
+	label.custom_minimum_size.x = 95
+	label.modulate.a = 0.7
+	row.add_child(label)
+	var detail := _label(value if not value.is_empty() else "Unknown", 13)
+	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	detail.tooltip_text = value
+	row.add_child(detail)
 
 
 func _detail_notice(title: String, explanation: String) -> Label:

@@ -35,6 +35,20 @@ func _run_layout_probe() -> void:
 	if detail_header.get_child_count() != 2:
 		failures += 1
 		push_error("Identity details must have exactly two rows")
+	var info_button = detail_header.find_child("TweenInfo", true, false)
+	info_button.pressed.emit()
+	for count in 3:
+		await get_tree().process_frame
+	var details = code_timeline.get_node_or_null("TweenDetails")
+	if details == null or not details.visible:
+		failures += 1
+		push_error("Info button must open the Tween details window")
+	else:
+		for label in details.find_children("*", "Label", true, false):
+			if label.text.length() > 12 and label.size.x < 35:
+				failures += 1
+				push_error("Collapsed details label: " + label.text)
+		details.queue_free()
 	var direct_field = preload("res://addons/tween_animation/editor/source_value_field.gd").new()
 	code_timeline.add_child(direct_field)
 	direct_field.build("Scale", "", 0.0, [{"name": "amount", "type": "float"}], PackedStringArray(), false, true)
