@@ -660,13 +660,26 @@ func _open_tween_details(operation: Dictionary, managed: bool, tween_name: Strin
 	method.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_details_row(identity, "NodeInfo", "Appearance", "Accented: Tweenimator helper or managed receiver." if managed else "Neutral: regular Godot Tween.")
 	var origin := _details_section(body, "Source and target")
-	_details_row(origin, "Script", "Source", str(operation.path) + ":" + str(operation.line))
-	_details_row(origin, "MemberMethod", "Function", str(operation.method.name) + "()")
-	_details_row(origin, "Node", "Target", str(operation.target.name) if is_instance_valid(operation.target) else str(operation.get("target_expression", "Unresolved at edit time")))
+	_details_row(origin, "Script", "Source", str(operation.path) + ":" + str(operation.line), func(): _details_source(str(operation.path), int(operation.line)); dialog.queue_free())
+	_details_row(origin, "MemberMethod", "Function", str(operation.method.name) + "()", func(): _details_source(str(operation.path), int(operation.method.get("line", operation.line))); dialog.queue_free())
+	var target_action := Callable()
+	if is_instance_valid(operation.target):
+		target_action = func():
+			if is_instance_valid(operation.target):
+				var editor := plugin.get_editor_interface()
+				editor.get_selection().clear()
+				editor.get_selection().add_node(operation.target)
+				editor.edit_node(operation.target)
+			dialog.queue_free()
+	_details_row(origin, "Node", "Target", str(operation.target.name) if is_instance_valid(operation.target) else str(operation.get("target_expression", "Unresolved at edit time")), target_action)
 	_details_row(origin, "Object", "Receiver", str(operation.receiver))
 	var creation: Dictionary = operation.get("creation", {})
 	for key in creation:
-		_details_row(origin, "Add", "Creation / " + str(key).capitalize(), str(creation[key]))
+		var creation_action := Callable()
+		if str(key) == "line" and int(creation[key]) > 0:
+			var creation_line := int(creation[key])
+			creation_action = func(): _details_source(str(operation.path), creation_line); dialog.queue_free()
+		_details_row(origin, "Add", "Creation / " + str(key).capitalize(), str(creation[key]), creation_action)
 	var playback := _details_section(body, "Playback and status")
 	_details_row(playback, "Animation", "Relationship", str(operation.get("relationship", "Independent")))
 	for spec in [["Timer", "Start", "start"], ["Timer", "Duration", "duration"], ["Pause", "Wait after", "interval"]]:
@@ -697,7 +710,7 @@ func _details_section(parent: VBoxContainer, title: String, managed: bool = fals
 	return content
 
 
-func _details_row(parent: VBoxContainer, icon_name: String, title: String, value: String) -> void:
+func _details_row(parent: VBoxContainer, icon_name: String, title: String, value: String, action: Callable = Callable()) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	parent.add_child(row)
@@ -712,11 +725,44 @@ func _details_row(parent: VBoxContainer, icon_name: String, title: String, value
 	label.custom_minimum_size.x = 95
 	label.modulate.a = 0.7
 	row.add_child(label)
+	if action.is_valid():
+		var link := RichTextLabel.new()
+		link.name = title.replace(" / ", "").replace(" ", "") + "Link"
+		link.fit_content = true
+		link.scroll_active = false
+		link.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		link.add_theme_font_size_override("normal_font_size", 13)
+		link.push_color(EditorInterface.get_base_control().get_theme_color("accent_color", "Editor"))
+		link.push_meta("navigate")
+		link.add_text(value + "  ↗")
+		link.pop()
+		link.pop()
+		link.tooltip_text = "Open " + title.to_lower() + ": " + value
+		link.meta_clicked.connect(func(_meta: Variant): action.call())
+		row.add_child(link)
+		return
 	var detail := _label(value if not value.is_empty() else "Unknown", 13)
 	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	detail.tooltip_text = value
 	row.add_child(detail)
+
+
+func _details_source(path: String, line: int) -> void:
+	var script: Script
+	for document in documents:
+		if str(document.get("path", "")) == path:
+			script = document.get("script") as Script
+			break
+	if script == null and ResourceLoader.exists(path) and (not path.ends_with(".cs") or ClassDB.class_exists("CSharpScript")):
+		script = load(path) as Script
+	if script != null:
+		plugin.get_editor_interface().edit_script(script, maxi(0, line - 1), 0, true)
+		plugin.get_editor_interface().set_main_screen_editor("Script")
+	else:
+		# Standard Godot can still show C# source without the .NET script editor.
+		plugin.call("_set_content_mode", 1 if path.ends_with(".cs") else 0)
+		_show_source(path, line)
 
 
 func _detail_notice(title: String, explanation: String) -> Label:
