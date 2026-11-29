@@ -35,6 +35,11 @@ func _run_layout_probe() -> void:
 	if detail_header.get_child_count() != 2:
 		failures += 1
 		push_error("Identity details must have exactly two rows")
+	var property_heading = detail_header.find_child("AnimatedProperty", true, false)
+	var method_link = detail_header.find_child("PropertyMethodLink", true, false)
+	if property_heading == null or method_link == null or property_heading.get_index() >= method_link.get_index() or property_heading.get_theme_font_size("font_size") <= method_link.get_theme_font_size("font_size") or property_heading.clip_text:
+		failures += 1
+		push_error("Animated property must lead the card visibly, before the smaller documentation link")
 	var info_button = detail_header.find_child("TweenInfo", true, false)
 	info_button.pressed.emit()
 	for count in 3:

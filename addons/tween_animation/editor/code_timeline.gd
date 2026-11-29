@@ -482,26 +482,28 @@ func _select_operation(index: int) -> void:
 		_commit_result(_operation.path, original, result, "Rename Tween and references")
 	rename.pressed.connect(rename_call)
 	name_edit.text_submitted.connect(func(_text: String): rename_call.call())
-	var property_label := _label(str(_operation.property), 12)
-	property_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	property_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var property_label := _label(str(_operation.property) if not str(_operation.property).is_empty() else "Tween action", 17)
+	property_label.name = "AnimatedProperty"
+	property_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	property_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	property_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	property_label.tooltip_text = "Animated property: " + str(_operation.property) + (" on " + str(_operation.target.name) if is_instance_valid(_operation.target) else " · runtime target")
 	var method_link := LinkButton.new()
 	method_link.text = str(_operation.api) + "()  ↗"
-	method_link.add_theme_font_size_override("font_size", 14)
+	method_link.name = "PropertyMethodLink"
+	method_link.add_theme_font_size_override("font_size", 12)
+	method_link.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	method_link.tooltip_text = "Open this function's documentation"
 	method_link.add_theme_color_override("font_color", Color("92ccef"))
 	method_link.add_theme_color_override("font_hover_color", Color("b8e3ff"))
 	method_link.pressed.connect(func(): plugin.call("open_tween_documentation", str(_operation.api), bool(_operation.helper)))
-	header.add_child(identity)
 	var metadata := HBoxContainer.new()
 	metadata.add_theme_constant_override("separation", 8)
-	metadata.add_child(method_link)
-	property_label.clip_text = true
-	property_label.custom_minimum_size.x = 40
+	property_label.custom_minimum_size.x = 90
 	metadata.add_child(property_label)
+	metadata.add_child(method_link)
 	header.add_child(metadata)
+	header.add_child(identity)
 	method_link.tooltip_text += "\n" + _operation.path + " · " + str(_operation.method.name) + "() · L" + str(_operation.line)
 	_inspector_card(header, false, managed)
 	var notices := PackedStringArray()
